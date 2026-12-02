@@ -72,6 +72,7 @@ function signals(traits: { inceptions?: string[]; transformations?: string[] } =
     localInceptions: (traits.inceptions ?? []).map(hit),
     localTransformations: (traits.transformations ?? []).map(hit),
     allActionsIncluded: false,
+    additionalSignalsInGathered: false,
     ingredients: [],
   }
 }

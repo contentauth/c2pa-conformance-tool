@@ -114,7 +114,7 @@ describe('c2pa utilities', () => {
         text: () => Promise.resolve(content),
         headers: new Headers({ 'content-type': 'text/plain' }),
       } as Response)
-    }) as ReturnType<typeof vi.fn>
+    }) as unknown as typeof fetch
   })
 
   afterEach(() => {
@@ -409,14 +409,14 @@ describe('c2pa utilities', () => {
           } as Response)
         }
         return Promise.reject(new Error(`unexpected fetch: ${url}`))
-      }) as ReturnType<typeof vi.fn>
+      }) as unknown as typeof fetch
 
       const algs = await _fetchSoftBindingAlgorithmsForTesting()
       expect(algs).toEqual(['c2pa.hash.bmff.v3', 'c2pa.hash.data'])
     })
 
     it('returns an empty list without throwing when every source fails', async () => {
-      global.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as ReturnType<typeof vi.fn>
+      global.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch
 
       const algs = await _fetchSoftBindingAlgorithmsForTesting()
       expect(algs).toEqual([])
@@ -443,7 +443,7 @@ describe('c2pa utilities', () => {
         json: () => Promise.reject(new Error('not json')),
         headers: new Headers({ 'content-type': 'text/plain' }),
       } as unknown as Response)
-    }) as ReturnType<typeof vi.fn>
+    }) as unknown as typeof fetch
   }
 
   describe('remote manifest handling', () => {
@@ -491,7 +491,7 @@ describe('c2pa utilities', () => {
     it('processRemoteManifest throws when the fetch itself fails', async () => {
       global.fetch = vi.fn(() =>
         Promise.resolve({ ok: false, status: 404, statusText: 'Not Found' } as Response)
-      ) as ReturnType<typeof vi.fn>
+      ) as unknown as typeof fetch
 
       await expect(
         processRemoteManifest(new File(['test'], 'test.jpg', { type: 'image/jpeg' }), 'https://example.com/gone.c2pa')
@@ -514,7 +514,7 @@ describe('c2pa utilities', () => {
         // Soft binding registry lookups are non-fatal if they fail; everything
         // else (trust list, ITL) should already be cached from earlier tests.
         return Promise.reject(new Error(`unexpected fetch: ${url}`))
-      }) as ReturnType<typeof vi.fn>
+      }) as unknown as typeof fetch
 
       const report = await revalidateRemoteManifest(
         new File(['test'], 'test.jpg', { type: 'image/jpeg' }),

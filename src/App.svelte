@@ -446,7 +446,7 @@
 
   <!-- Navigation Bar (always shown) -->
   <nav class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-40 backdrop-blur-sm bg-white/95 dark:bg-gray-800/95">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between h-16 gap-4">
         <!-- Left: Title (clickable to return home) -->
         <div class="flex items-center justify-start flex-1">
@@ -776,7 +776,7 @@
       </div>
     {/if}
 
-    <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col">
+    <div class="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col">
       {#if processing}
         <div
           bind:this={processingRegion}
@@ -820,7 +820,7 @@
 
   <!-- Footer (always shown) -->
   <footer class="bg-[#f3f4f6] dark:bg-gray-900">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
       <span class="text-xs text-gray-600 dark:text-gray-400">Built with ❤️ by the C2PA Conformance community</span>
       <div class="flex items-center gap-4">
         <a href="https://contentcredentials.org" target="_blank" rel="noopener noreferrer" aria-label="Visit Content Credentials website">

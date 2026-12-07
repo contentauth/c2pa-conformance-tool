@@ -628,7 +628,7 @@ import type {
   {/if}
 
   {#if activeTab === 'summary'}
-    <div class="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-start">
+    <div class="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-stretch">
       <AssetCard {report} {file} {verdict} signals={activeManifestSignals} />
       <OverviewPanel {report} {file} on:opentechnical={() => { activeTab = 'report'; scrollToTop() }} />
     </div>

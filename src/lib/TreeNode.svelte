@@ -83,9 +83,9 @@
     aria-pressed={isSelected}
     aria-label={cardAccessibleLabel}
     on:click={() => node.id && onSelect(node.id)}
-    class="relative w-[296px] flex items-center gap-3 p-3 text-left rounded-xl border bg-white dark:bg-gray-800 transition-shadow cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600
+    class="group relative w-[312px] flex items-center gap-3 py-3 pl-3 pr-2 text-left rounded-xl border bg-white dark:bg-gray-800 transition-[box-shadow,border-color,transform] duration-150 motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600
       {node.isStub ? 'border-dashed border-gray-300 dark:border-gray-600' : verdict.level === 'invalid' || verdict.level === 'revoked' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'}
-      {isSelected ? 'ring-2 ring-blue-500 dark:ring-blue-400 shadow-md' : 'shadow-sm hover:shadow-md'}"
+      {isSelected ? 'ring-2 ring-blue-500 dark:ring-blue-400 shadow-md' : 'shadow-sm hover:shadow-md hover:border-blue-300 dark:hover:border-blue-500 hover:-translate-y-px motion-reduce:hover:translate-y-0'}"
   >
     <!-- Thumbnail with status dot -->
     <div class="relative flex-shrink-0 w-14 h-14">
@@ -126,6 +126,13 @@
         <p class="mt-0.5 text-xs text-blue-700 dark:text-blue-300 truncate" title={signalText}>{signalText}</p>
       {/if}
     </div>
+
+    <!-- Chevron: says "this opens something", including on touch screens
+         where there is no hover state. -->
+    <svg
+      class="flex-shrink-0 w-4 h-4 transition-[color,transform] duration-150 motion-reduce:transition-none {isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-gray-300 dark:text-gray-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0'}"
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+    ><path d="M9 6l6 6l-6 6" /></svg>
   </button>
 
   <!-- Subtree -->

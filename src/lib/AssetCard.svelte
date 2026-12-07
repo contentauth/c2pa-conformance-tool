@@ -92,7 +92,7 @@
   }[verdict.revocation]
 </script>
 
-<aside class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5 shadow-sm lg:sticky lg:top-24" aria-label="File details">
+<aside class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5 shadow-sm self-start lg:sticky lg:top-24" aria-label="File details">
   <!-- Preview -->
   <div class="rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-900 flex items-center justify-center min-h-[180px]">
     {#if mediaType === 'image' && mediaUrl}

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy, tick } from 'svelte'
+  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte'
+  import { fly } from 'svelte/transition'
   import TreeNode from './TreeNode.svelte'
   import StatusPill from './StatusPill.svelte'
   import type { OverviewNode, ConformanceReport, CrJsonManifestEntry, CrJsonValidationResults } from './types'
@@ -98,14 +99,40 @@
 
   let detailEl: HTMLElement | undefined
 
+  // From xl up the details float over the right of the tree instead of
+  // stacking below it. Matches Tailwind's xl breakpoint.
+  let isWide = false
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+  let reduceMotion = false
+  onMount(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const wide = window.matchMedia('(min-width: 1280px)')
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => {
+      isWide = wide.matches
+      reduceMotion = motion.matches
+    }
+    update()
+    wide.addEventListener('change', update)
+    motion.addEventListener('change', update)
+    return () => {
+      wide.removeEventListener('change', update)
+      motion.removeEventListener('change', update)
+    }
+  })
+  $: panelMs = reduceMotion ? 0 : 180
+
   async function select(id: string) {
     if (didDrag) return
     // A second click on the selected card closes its details.
-    selectedId = selectedId === id ? null : id
-    if (selectedId) {
+    if (selectedId === id) { closeDetails(); return }
+    selectedId = id
+    // The tree stays put. From xl up the details float over it (drag or zoom
+    // to see anything underneath); below that they stack under the tree, so
+    // bring them into view.
+    if (!isWide) {
       await tick()
-      // On small screens the panel can sit below the fold: bring it into view.
-      detailEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      detailEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
     }
   }
 
@@ -120,9 +147,10 @@
   }
 
   // ── Fit / pan / zoom ──────────────────────────────────────────────────
-  // The tree is shown at 1:1 and centred. Pan and zoom switch on only when
-  // the tree is too wide or too tall for the panel, so small trees behave
-  // like a normal part of the page (no scroll hijacking, no grab cursor).
+  // Small trees start at 1:1 and centred; big ones (needsPan) start zoomed
+  // out to fit. Dragging and the zoom bar always work. Plain wheel/one-finger
+  // gestures act on the tree only when it overflows, so small trees don't
+  // hijack page scrolling; pinch and ⌘/Ctrl+scroll always zoom.
 
   const MIN_ZOOM = 0.25
   const MAX_ZOOM = 2
@@ -132,6 +160,7 @@
   let canvasEl: HTMLDivElement
   let contentEl: HTMLDivElement
   let containerWidth = 0
+  let containerHeight = 0
   let naturalW = 0
   let naturalH = 0
   let panX = 0
@@ -139,7 +168,7 @@
   let zoom = 1
   let userMoved = false
 
-  $: needsPan = naturalW > 0 && (naturalW + PAD * 2 > containerWidth || naturalH + PAD * 2 > MAX_H)
+  $: needsPan = naturalW > 0 && (naturalW + PAD * 2 > containerWidth || naturalH + PAD * 2 > Math.max(MAX_H, containerHeight))
   $: canvasHeight = naturalH > 0 ? Math.min(naturalH + PAD * 2, MAX_H) : 160
 
   let isDragging = false
@@ -152,7 +181,7 @@
   // New report: forget any manual pan so the fresh tree is centred.
   $: if (report) userMoved = false
   // Re-centre whenever the panel width changes and the user hasn't moved the view.
-  $: if (containerWidth > 0 && naturalW > 0 && !userMoved) centre()
+  $: if (containerWidth > 0 && containerHeight > 0 && naturalW > 0 && !userMoved) centre()
 
   function measure() {
     if (!contentEl) return
@@ -160,10 +189,32 @@
     naturalH = contentEl.offsetHeight
   }
 
+  // Smallest zoom the initial fit will use: below this the cards get hard
+  // to read, so a very large tree starts at this scale, centred on the root.
+  const MIN_FIT_ZOOM = 0.5
+
   function centre() {
-    panX = containerWidth / 2 - naturalW / 2
-    panY = PAD
-    zoom = 1
+    if (!needsPan) {
+      panX = containerWidth / 2 - naturalW / 2
+      // Centre vertically when the stage is taller than the tree (e.g. beside
+      // a long details panel); otherwise sit just below the top edge.
+      panY = Math.max(PAD, (containerHeight - naturalH) / 2)
+      zoom = 1
+      return
+    }
+    // Too big for 1:1: zoom out so the whole tree fits, but not below a
+    // readable scale. The root sits at the top centre, so centring
+    // horizontally and starting at the top always keeps it in view.
+    const fit = Math.min(
+      (containerWidth - PAD * 2) / naturalW,
+      (containerHeight - PAD * 2) / naturalH,
+      1,
+    )
+    zoom = Math.max(MIN_FIT_ZOOM, fit)
+    const w = naturalW * zoom
+    const h = naturalH * zoom
+    panX = containerWidth / 2 - w / 2
+    panY = h + PAD * 2 <= containerHeight ? (containerHeight - h) / 2 : PAD
   }
 
   async function resetView() {
@@ -182,7 +233,7 @@
   }
 
   function onMouseDown(e: MouseEvent) {
-    if (!needsPan || e.button !== 0) return
+    if (e.button !== 0) return
     isDragging = true
     didDrag = false
     _dragStartX = e.clientX
@@ -214,7 +265,6 @@
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    if (!needsPan) return
     const PAN_STEP = 40
     if (e.key === 'ArrowLeft') panX += PAN_STEP
     else if (e.key === 'ArrowRight') panX -= PAN_STEP
@@ -243,11 +293,13 @@
   }
 
   // Wheel and touch listeners need { passive: false } so they can stop the page
-  // scrolling — but only while the tree actually needs panning.
+  // scrolling, which they do only while zooming or panning.
   let _lastTouchDist = 0
   function panGestures(node: HTMLDivElement) {
     function onWheel(e: WheelEvent) {
-      if (!needsPan) return
+      // A trackpad pinch arrives as a wheel event with ctrlKey set. When the
+      // tree fits, a plain scroll keeps scrolling the page.
+      if (!needsPan && !e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       const rect = node.getBoundingClientRect()
       const delta = e.deltaY !== 0 ? e.deltaY : -e.deltaX
@@ -255,8 +307,8 @@
       applyZoom(zoom * factor, e.clientX - rect.left, e.clientY - rect.top)
     }
     function onTouchStart(e: TouchEvent) {
-      if (!needsPan) return
       if (e.touches.length === 1) {
+        if (!needsPan) return
         isDragging = true
         _dragStartX = e.touches[0].clientX
         _dragStartY = e.touches[0].clientY
@@ -272,7 +324,7 @@
       }
     }
     function onTouchMove(e: TouchEvent) {
-      if (!needsPan) return
+      if (!needsPan && e.touches.length < 2) return
       e.preventDefault()
       if (e.touches.length === 1 && isDragging) {
         panX = _dragStartPanX + e.touches[0].clientX - _dragStartX
@@ -580,7 +632,7 @@
   }
 </script>
 
-<section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden" aria-labelledby="history-heading">
+<section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden flex flex-col" aria-labelledby="history-heading">
   <div class="px-6 pt-5 pb-3 flex items-baseline justify-between gap-4">
     <h3 id="history-heading" class="text-base font-semibold text-gray-900 dark:text-white">History of this file</h3>
     {#if tree}
@@ -595,18 +647,26 @@
   </div>
 
   {#if tree}
-    <!-- Tree canvas. Static and centred when it fits; pan/zoom only when it overflows.
-         role="application" is set only in pan mode, where arrow keys move the view. -->
+    <!-- Tree canvas. Centred at 1:1 when it fits, zoomed out to fit when it
+         doesn't. Drag, arrow keys and the zoom bar always work, since the
+         details overlay can cover part of the tree. Plain scroll-wheel zoom
+         only kicks in when the tree overflows, so it doesn't hijack page
+         scrolling. -->
+    <!-- Stage: the tree uses the full width. Details for a selected card
+         stack below it on smaller screens and float over its right side from
+         xl up. The tree never moves on selection. -->
+    <div class="relative flex-1 flex flex-col bg-gray-50 dark:bg-gray-900/60 border-y border-gray-100 dark:border-gray-700">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions a11y_no_static_element_interactions -->
     <div
       bind:this={canvasEl}
       bind:clientWidth={containerWidth}
+      bind:clientHeight={containerHeight}
       use:panGestures
-      class="relative w-full overflow-hidden bg-gray-50 dark:bg-gray-900/60 border-y border-gray-100 dark:border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
-      style="height: {canvasHeight}px; cursor: {needsPan ? (isDragging ? 'grabbing' : 'grab') : 'default'};"
-      role={needsPan ? 'application' : undefined}
-      tabindex={needsPan ? 0 : undefined}
-      aria-label={needsPan ? 'File history. Use the arrow keys to pan, plus or minus to zoom, and zero to reset the view.' : undefined}
+      class="relative flex-1 min-w-0 overflow-hidden select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
+      style="min-height: {canvasHeight}px; cursor: {isDragging ? 'grabbing' : 'grab'};"
+      role="application"
+      tabindex="0"
+      aria-label="File history. Use the arrow keys to pan, plus or minus to zoom, and zero to reset the view."
       on:mousedown={onMouseDown}
       on:keydown={onKeyDown}
       on:dragstart|preventDefault={() => {}}
@@ -626,28 +686,30 @@
         />
       </div>
 
-      {#if needsPan}
-        <div class="absolute bottom-3 right-3 flex flex-col gap-1 z-10 select-none">
-          <button on:click|stopPropagation={() => stepZoom(1)} class="zoom-btn" title="Zoom in (scroll up)" aria-label="Zoom in">+</button>
-          <button on:click|stopPropagation={resetView} class="zoom-btn" title="Reset view" aria-label="Reset view">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8v-2a2 2 0 0 1 2 -2h2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v2" /><path d="M16 20h2a2 2 0 0 0 2 -2v-2" /></svg>
-          </button>
-          <button on:click|stopPropagation={() => stepZoom(-1)} class="zoom-btn" title="Zoom out (scroll down)" aria-label="Zoom out">−</button>
+        <!-- Hint and zoom controls share one bottom row so they never overlap. -->
+        <div class="absolute inset-x-2 bottom-2 z-10 flex items-end justify-between gap-2 pointer-events-none">
+          <p class="min-w-0 truncate pl-1 text-xs text-gray-500 dark:text-gray-400">{!signals ? 'Loading signal data…' : needsPan ? 'Drag to pan · scroll to zoom' : `Drag to pan · ${isMac ? '⌘' : 'Ctrl'} + scroll to zoom`}</p>
+          <div class="pointer-events-auto flex-shrink-0 flex items-center select-none rounded-lg border border-gray-200 dark:border-gray-600 bg-white/90 dark:bg-gray-800/90 shadow-sm divide-x divide-gray-200 dark:divide-gray-600 overflow-hidden">
+            <button on:click|stopPropagation={() => stepZoom(-1)} class="zoom-btn" title="Zoom out (scroll down)" aria-label="Zoom out">−</button>
+            <button on:click|stopPropagation={resetView} class="zoom-btn" title="Reset view" aria-label="Reset view">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8v-2a2 2 0 0 1 2 -2h2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v2" /><path d="M16 20h2a2 2 0 0 0 2 -2v-2" /></svg>
+            </button>
+            <button on:click|stopPropagation={() => stepZoom(1)} class="zoom-btn" title="Zoom in (scroll up)" aria-label="Zoom in">+</button>
+          </div>
         </div>
-        <p class="absolute bottom-3 left-3 text-xs text-gray-500 dark:text-gray-400 pointer-events-none">Drag to pan · scroll to zoom</p>
-      {:else if !signals}
-        <p class="absolute bottom-3 left-3 text-xs text-gray-500 dark:text-gray-400 pointer-events-none">Loading signal data…</p>
-      {/if}
     </div>
 
-    <!-- Details for the selected card. Not a popover: it sits in the page flow
-         (works the same on mobile) and is tied to the card by the shared blue
-         accent, a header that repeats the card's thumbnail and name, and a
-         close button. -->
+    <!-- Details for the selected card. Not a modal: nothing is dimmed and other
+         cards stay clickable. Tied to the card by the shared blue accent and a
+         header that repeats its thumbnail and name. It sits outside the canvas,
+         so scrolling over it never zooms the tree. -->
     {#if selected && selectedVerdict}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <section
         bind:this={detailEl}
-        class="m-4 rounded-xl border border-blue-200 dark:border-blue-800 border-t-4 border-t-blue-500 dark:border-t-blue-400 bg-blue-50/40 dark:bg-blue-950/20 scroll-mt-24"
+        transition:fly={{ x: isWide ? 24 : 0, y: isWide ? 0 : 8, duration: panelMs }}
+        on:keydown={(e) => { if (e.key === 'Escape') closeDetails() }}
+        class="m-4 xl:m-0 xl:absolute xl:top-4 xl:right-4 xl:w-[340px] xl:max-h-[calc(100%-4.5rem)] xl:overflow-y-auto z-20 bg-white dark:bg-gray-800 rounded-xl border border-blue-200 dark:border-blue-800 border-t-4 border-t-blue-500 dark:border-t-blue-400 scroll-mt-24 shadow-sm xl:shadow-lg"
         aria-label="Details for {selected.title || selected.signer || 'selected item'}"
         aria-live="polite"
       >
@@ -666,12 +728,11 @@
             {/if}
           </div>
           <div class="min-w-0 flex-1">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">Details · {selectedKicker}</p>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300 whitespace-nowrap truncate">Details · {selectedKicker}</p>
             <p class="text-sm font-semibold text-gray-900 dark:text-white truncate" title={selected.title || selected.signer || ''}>
               {selected.title || selected.signer || 'Untitled'}
             </p>
           </div>
-          <StatusPill level={selectedVerdict.level} label={selectedVerdict.label} />
           <button
             type="button"
             class="flex-shrink-0 p-1.5 rounded-md text-gray-500 hover:text-gray-900 hover:bg-blue-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-blue-900/40"
@@ -684,7 +745,8 @@
         </header>
 
         <div class="px-4 py-4 text-sm">
-          <p class="text-gray-700 dark:text-gray-300">{selectedVerdict.sentence}</p>
+          <StatusPill level={selectedVerdict.level} label={selectedVerdict.label} />
+          <p class="mt-2 text-gray-700 dark:text-gray-300">{selectedVerdict.sentence}</p>
           {#if selectedFailures.length > 0 && (selectedVerdict.level === 'invalid' || selectedVerdict.level === 'revoked')}
             <ul class="mt-2 space-y-1 text-red-800 dark:text-red-300 list-disc pl-5">
               {#each selectedFailures as f}
@@ -718,9 +780,8 @@
           </button>
         </div>
       </section>
-    {:else}
-      <p class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">Select a card to see its details.</p>
     {/if}
+    </div>
   {:else}
     <p class="text-center py-12 text-gray-600 dark:text-gray-300 text-sm">No manifest data</p>
   {/if}
@@ -728,19 +789,16 @@
 
 <style>
   .zoom-btn {
-    width: 2rem;
-    height: 2rem;
+    width: 1.75rem;
+    height: 1.75rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 0.5rem;
-    border: 1px solid rgb(229 231 235);
-    background: rgb(255 255 255 / 0.9);
     color: rgb(75 85 99);
-    font-size: 1.125rem;
+    font-size: 1rem;
     line-height: 1;
   }
   .zoom-btn:hover { background: rgb(243 244 246); }
-  :global(.dark) .zoom-btn { border-color: rgb(55 65 81); background: rgb(31 41 55 / 0.9); color: rgb(209 213 219); }
+  :global(.dark) .zoom-btn { color: rgb(209 213 219); }
   :global(.dark) .zoom-btn:hover { background: rgb(55 65 81); }
 </style>

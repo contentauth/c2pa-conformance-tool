@@ -1,15 +1,19 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte'
+  import { createEventDispatcher, onDestroy, tick } from 'svelte'
   import TreeNode from './TreeNode.svelte'
+  import StatusPill from './StatusPill.svelte'
   import type { OverviewNode, ConformanceReport, CrJsonManifestEntry, CrJsonValidationResults } from './types'
   import type { IngredientEdge, SignalsRubricResult } from './rubrics/types'
   import { getClaimInfo, getSignatureInfo, getManifestValidationStatus, type CrJsonValidationStatus } from './crjson'
   import { evaluateReportSignals } from './summarySignals'
-  import { getSignerName } from './generateSummary'
-  import { VALIDATION_STATUS, isOcspNotRevokedCode, isOcspRevokedCode } from './constants'
+  import { getSignerName, cleanAgentName } from './generateSummary'
+  import { isOcspNotRevokedCode, isOcspRevokedCode } from './constants'
+  import { getNodeVerdict, describeFailure } from './verdict'
 
   export let report: ConformanceReport
   export let file: File | null = null
+
+  const dispatch = createEventDispatcher<{ opentechnical: void }>()
 
   // Object URL for the opened file — revoked when file changes or component is destroyed
   let fileSrc: string | undefined
@@ -17,10 +21,6 @@
     if (fileSrc) URL.revokeObjectURL(fileSrc)
     fileSrc = file ? URL.createObjectURL(file) : undefined
   }
-  onMount(() => {
-    window.addEventListener('resize', fitToTree)
-    return () => window.removeEventListener('resize', fitToTree)
-  })
   onDestroy(() => {
     if (fileSrc) URL.revokeObjectURL(fileSrc)
     document.removeEventListener('mousemove', onDocMouseMove)
@@ -46,70 +46,125 @@
     return m
   })()
 
-  $: tree = buildTree(0, report, signals, labelIndex)
+  $: tree = finalizeTree(buildTree(0, report, signals, labelIndex), file)
 
-  // ── Pan / zoom ────────────────────────────────────────────────────────
+  /** Give every node a stable path id and the root its file name. */
+  function finalizeTree(root: OverviewNode | null, f: File | null): OverviewNode | null {
+    if (!root) return null
+    const walk = (n: OverviewNode, id: string) => {
+      n.id = id
+      n.children.forEach((c, i) => walk(c, `${id}.${i}`))
+    }
+    walk(root, '0')
+    if (f && !root.title) root.title = f.name
+    return root
+  }
 
-  const MIN_ZOOM = 0.1
-  const MAX_ZOOM = 3
-  const FIT_PAD = 48 // px padding around tree in fit view
+  function countDescendants(n: OverviewNode | null): number {
+    return n ? n.children.reduce((sum, c) => sum + 1 + countDescendants(c), 0) : 0
+  }
+  $: ingredientTotal = countDescendants(tree)
+
+  function findNode(n: OverviewNode | null, id: string): OverviewNode | null {
+    if (!n) return null
+    if (n.id === id) return n
+    for (const c of n.children) {
+      const hit = findNode(c, id)
+      if (hit) return hit
+    }
+    return null
+  }
+
+  // ── Selection ─────────────────────────────────────────────────────────
+
+  let selectedId = '0'
+  $: if (report) selectedId = '0'
+  $: selected = findNode(tree, selectedId) ?? tree
+  $: selectedVerdict = selected ? getNodeVerdict(selected) : null
+  $: selectedFailures = selected?.validationStatus?.failure ?? []
+  $: selectedCodeCount = (selected?.validationStatus?.success?.length ?? 0) +
+    selectedFailures.length + (selected?.validationStatus?.informational?.length ?? 0)
+  $: selectedRevocation = !selected || selected.isStub
+    ? null
+    : selected.leafOcspStatus === 'revoked' || selected.icaOcspStatus === 'revoked'
+      ? 'Revoked'
+      : selected.isFullChainOcsp && selected.icaOcspStatus === 'good'
+        ? 'Not revoked (full chain)'
+        : selected.isOcspGood
+          ? 'Not revoked'
+          : 'Not checked'
+
+  function select(id: string) {
+    if (didDrag) return
+    selectedId = id
+  }
+
+  // ── Fit / pan / zoom ──────────────────────────────────────────────────
+  // The tree is shown at 1:1 and centred. Pan and zoom switch on only when
+  // the tree is too wide or too tall for the panel, so small trees behave
+  // like a normal part of the page (no scroll hijacking, no grab cursor).
+
+  const MIN_ZOOM = 0.25
+  const MAX_ZOOM = 2
+  const PAD = 32
+  const MAX_H = 560
 
   let canvasEl: HTMLDivElement
   let contentEl: HTMLDivElement
   let containerWidth = 0
-
+  let naturalW = 0
+  let naturalH = 0
   let panX = 0
-  let panY = FIT_PAD
+  let panY = PAD
   let zoom = 1
+  let userMoved = false
 
-  // Stored fit-view state — reset button returns here
-  let _fitPanX = 0
-  let _fitPanY = FIT_PAD
-  let _fitZoom = 1
+  $: needsPan = naturalW > 0 && (naturalW + PAD * 2 > containerWidth || naturalH + PAD * 2 > MAX_H)
+  $: canvasHeight = naturalH > 0 ? Math.min(naturalH + PAD * 2, MAX_H) : 160
 
   let isDragging = false
+  let didDrag = false
   let _dragStartX = 0
   let _dragStartY = 0
   let _dragStartPanX = 0
   let _dragStartPanY = 0
 
-  // Scroll to top when a new report loads; refit pan/zoom when report or width changes.
-  // NOT triggered by `signals` arrival so the user's pan state survives that async update.
-  $: if (report) window.scrollTo({ top: 0, behavior: 'instant' })
-  $: if (report && containerWidth > 0) tick().then(fitToTree)
+  // New report: forget any manual pan so the fresh tree is centred.
+  $: if (report) userMoved = false
+  // Re-centre whenever the panel width changes and the user hasn't moved the view.
+  $: if (containerWidth > 0 && naturalW > 0 && !userMoved) centre()
 
-  async function fitToTree() {
-    if (!contentEl || !canvasEl || !containerWidth) return
-    await tick()
-
-    const naturalW = contentEl.offsetWidth
-    const naturalH = contentEl.offsetHeight
-    if (naturalW === 0 || naturalH === 0) return
-
-    // Root card (w-[300px]) starts at 1:1 scale.
-    const fitZoom = 1
-    // Center on the root node horizontally; leave FIT_PAD from the top.
-    const fitPanX = containerWidth / 2 - (naturalW / 2) * fitZoom
-    const fitPanY = FIT_PAD
-
-    _fitPanX = fitPanX
-    _fitPanY = fitPanY
-    _fitZoom = fitZoom
-
-    panX = fitPanX
-    panY = fitPanY
-    zoom = fitZoom
+  function measure() {
+    if (!contentEl) return
+    naturalW = contentEl.offsetWidth
+    naturalH = contentEl.offsetHeight
   }
 
-  function resetView() {
-    panX = _fitPanX
-    panY = _fitPanY
-    zoom = _fitZoom
+  function centre() {
+    panX = containerWidth / 2 - naturalW / 2
+    panY = PAD
+    zoom = 1
+  }
+
+  async function resetView() {
+    userMoved = false
+    await tick()
+    measure()
+    centre()
+  }
+
+  // Track content size (cards grow when signal data arrives).
+  function observeSize(node: HTMLDivElement) {
+    const ro = new ResizeObserver(() => measure())
+    ro.observe(node)
+    measure()
+    return { destroy: () => ro.disconnect() }
   }
 
   function onMouseDown(e: MouseEvent) {
-    if (e.button !== 0) return
+    if (!needsPan || e.button !== 0) return
     isDragging = true
+    didDrag = false
     _dragStartX = e.clientX
     _dragStartY = e.clientY
     _dragStartPanX = panX
@@ -122,6 +177,10 @@
     if (!isDragging) return
     const dx = e.clientX - _dragStartX
     const dy = e.clientY - _dragStartY
+    if (Math.abs(dx) + Math.abs(dy) > 4) {
+      didDrag = true
+      userMoved = true
+    }
     panX = _dragStartPanX + dx
     panY = _dragStartPanY + dy
   }
@@ -130,21 +189,12 @@
     isDragging = false
     document.removeEventListener('mousemove', onDocMouseMove)
     document.removeEventListener('mouseup', onDocMouseUp)
-  }
-
-  function onMouseMove(e: MouseEvent) {
-    if (!isDragging) return
-    const dx = e.clientX - _dragStartX
-    const dy = e.clientY - _dragStartY
-    panX = _dragStartPanX + dx
-    panY = _dragStartPanY + dy
-  }
-
-  function onMouseUp() {
-    isDragging = false
+    // Let the click that ends a drag be ignored, then re-arm selection.
+    setTimeout(() => { didDrag = false }, 0)
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (!needsPan) return
     const PAN_STEP = 40
     if (e.key === 'ArrowLeft') panX += PAN_STEP
     else if (e.key === 'ArrowRight') panX -= PAN_STEP
@@ -152,20 +202,10 @@
     else if (e.key === 'ArrowDown') panY -= PAN_STEP
     else if (e.key === '+' || e.key === '=') stepZoom(1)
     else if (e.key === '-') stepZoom(-1)
-    else if (e.key === '0') resetView()
+    else if (e.key === '0') { void resetView(); e.preventDefault(); return }
     else return
+    userMoved = true
     e.preventDefault()
-  }
-
-  function onWheel(e: WheelEvent) {
-    if (!canvasEl) return
-    const rect = canvasEl.getBoundingClientRect()
-    const cx = e.clientX - rect.left
-    const cy = e.clientY - rect.top
-    // Normalise: trackpads report tiny deltas, mice report large ones.
-    const delta = e.deltaY !== 0 ? e.deltaY : -e.deltaX
-    const factor = 1 - Math.sign(delta) * Math.min(Math.abs(delta) * 0.002, 0.15)
-    applyZoom(zoom * factor, cx, cy)
   }
 
   function applyZoom(newZoom: number, cx: number, cy: number) {
@@ -173,6 +213,7 @@
     panX = cx - (cx - panX) * (newZoom / zoom)
     panY = cy - (cy - panY) * (newZoom / zoom)
     zoom = newZoom
+    userMoved = true
   }
 
   function stepZoom(direction: 1 | -1) {
@@ -181,11 +222,20 @@
     applyZoom(zoom * (1 + direction * 0.2), rect.width / 2, rect.height / 2)
   }
 
-  // Touch support via an action so we can register non-passive touchmove.
+  // Wheel and touch listeners need { passive: false } so they can stop the page
+  // scrolling — but only while the tree actually needs panning.
   let _lastTouchDist = 0
-
-  function touchAction(node: HTMLDivElement) {
+  function panGestures(node: HTMLDivElement) {
+    function onWheel(e: WheelEvent) {
+      if (!needsPan) return
+      e.preventDefault()
+      const rect = node.getBoundingClientRect()
+      const delta = e.deltaY !== 0 ? e.deltaY : -e.deltaX
+      const factor = 1 - Math.sign(delta) * Math.min(Math.abs(delta) * 0.002, 0.15)
+      applyZoom(zoom * factor, e.clientX - rect.left, e.clientY - rect.top)
+    }
     function onTouchStart(e: TouchEvent) {
+      if (!needsPan) return
       if (e.touches.length === 1) {
         isDragging = true
         _dragStartX = e.touches[0].clientX
@@ -201,43 +251,45 @@
         )
       }
     }
-
     function onTouchMove(e: TouchEvent) {
+      if (!needsPan) return
       e.preventDefault()
       if (e.touches.length === 1 && isDragging) {
-        const dx = e.touches[0].clientX - _dragStartX
-        const dy = e.touches[0].clientY - _dragStartY
-        panX = _dragStartPanX + dx
-        panY = _dragStartPanY + dy
+        panX = _dragStartPanX + e.touches[0].clientX - _dragStartX
+        panY = _dragStartPanY + e.touches[0].clientY - _dragStartY
+        userMoved = true
       } else if (e.touches.length === 2 && _lastTouchDist > 0) {
         const dist = Math.hypot(
           e.touches[1].clientX - e.touches[0].clientX,
           e.touches[1].clientY - e.touches[0].clientY,
         )
+        const rect = node.getBoundingClientRect()
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2
-        const rect = node.getBoundingClientRect()
         applyZoom(zoom * (dist / _lastTouchDist), midX - rect.left, midY - rect.top)
         _lastTouchDist = dist
       }
     }
-
     function onTouchEnd(e: TouchEvent) {
       if (e.touches.length < 2) _lastTouchDist = 0
       if (e.touches.length === 0) isDragging = false
     }
-
+    node.addEventListener('wheel', onWheel, { passive: false })
     node.addEventListener('touchstart', onTouchStart, { passive: true })
     node.addEventListener('touchmove', onTouchMove, { passive: false })
     node.addEventListener('touchend', onTouchEnd, { passive: true })
-
     return {
       destroy() {
+        node.removeEventListener('wheel', onWheel)
         node.removeEventListener('touchstart', onTouchStart)
         node.removeEventListener('touchmove', onTouchMove)
         node.removeEventListener('touchend', onTouchEnd)
       },
     }
+  }
+
+  function formatGenerator(name?: string): string {
+    return name ? cleanAgentName(name) : ''
   }
 
   // ── Tree building ─────────────────────────────────────────────────────
@@ -368,7 +420,7 @@
       } else {
         const childIdx = idx.get(parseManifestLabel(url))
         if (childIdx != null) {
-          out.push({ childIdx, ingredientKey: key, relationship, thumbnailSrc: resolvedThumbnailSrc })
+          out.push({ childIdx, ingredientKey: key, relationship, stubTitle, thumbnailSrc: resolvedThumbnailSrc })
         } else {
           // Manifest referenced but not present in this report
           out.push({ childIdx: null, ingredientKey: key, relationship, stubTitle, stubFormat, thumbnailSrc: resolvedThumbnailSrc })
@@ -382,8 +434,9 @@
     const pseudoSig = edge.pseudoIdx != null ? s?.manifests[edge.pseudoIdx] : undefined
     return {
       manifestIdx: -1,
-      claimGenerator: edge.stubTitle,
-      signer: edge.stubTitle,
+      title: edge.stubTitle,
+      claimGenerator: undefined,
+      signer: undefined,
       mimeType: pseudoSig?.mimeType ?? edge.stubFormat ?? null,
       thumbnailSrc: edge.thumbnailSrc,
       date: undefined,
@@ -428,7 +481,7 @@
         // sigData has better relationship/index data for credentialed ingredients
         ...realSigEdges.map(e => {
           const crEdge = allCrJsonEdges.find(ce => ce.childIdx === e.index)
-          return { childIdx: e.index, relationship: e.relationship, thumbnailSrc: crEdge?.thumbnailSrc }
+          return { childIdx: e.index, relationship: e.relationship, stubTitle: crEdge?.stubTitle, thumbnailSrc: crEdge?.thumbnailSrc }
         }),
         // Uncredentialed ingredients from crJsonEdges, with any corresponding pseudo-manifest overlaid by assertion key
         ...allCrJsonEdges
@@ -454,6 +507,7 @@
         const child = buildTree(edge.childIdx, r, s, idx, new Set(visited), edge.thumbnailSrc)
         if (child) {
           child.relationship = edge.relationship
+          if (edge.stubTitle) child.title = edge.stubTitle
           children.push(child)
         } else if (!r.manifests?.[edge.childIdx]) {
           // Referenced index has no manifest entry
@@ -484,6 +538,7 @@
       manifestIdx: rootIdx,
       claimGenerator: claimInfo.claim_generator_info?.[0]?.name ?? claimInfo.claim_generator,
       signer: getSignerName(manifest, r.usedITL === true),
+      issuer: sigInfo?.issuer || undefined,
       mimeType: sigData?.mimeType ?? manifestFormat(manifest) ?? null,
       thumbnailSrc: thumbnailSrc(manifest) ?? parentResolvedThumbnailSrc,
       date,
@@ -505,82 +560,168 @@
   }
 </script>
 
-{#if tree}
-  <!-- Pan/zoom canvas — role="application" is the correct ARIA landmark for a custom widget;
-       Svelte doesn't recognise it as interactive so we suppress the lint warning. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
-  <div
-    bind:this={canvasEl}
-    bind:clientWidth={containerWidth}
-    use:touchAction
-    class="relative w-full flex-1 overflow-hidden rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-inset"
-    style="cursor: {isDragging ? 'grabbing' : 'grab'}; background-color: var(--canvas-bg, #fafafa);"
-    role="application"
-    tabindex="0"
-    aria-label="File history. Use the arrow keys to pan, plus or minus to zoom, and zero to reset the view."
-    on:mousedown={onMouseDown}
-    on:mousemove={onMouseMove}
-    on:mouseup={onMouseUp}
-    on:mouseleave={onMouseUp}
-    on:wheel|preventDefault={onWheel}
-    on:keydown={onKeyDown}
-    on:dragstart|preventDefault={() => {}}
-  >
-    <!-- Canvas background -->
-    <div class="absolute inset-0 bg-gray-50 dark:bg-gray-950 pointer-events-none rounded-2xl"></div>
-
-    <!-- Tree content (panned and scaled) -->
-    <div
-      bind:this={contentEl}
-      style="position: absolute; top: 0; left: 0;
-             transform: translate({panX}px, {panY}px) scale({zoom});
-             transform-origin: 0 0;"
-    >
-      <TreeNode
-        node={tree}
-        isRoot={true}
-        fileSrc={fileSrc}
-        fileMimeType={file?.type}
-      />
-    </div>
-
-    <!-- Zoom controls -->
-    <div class="absolute bottom-3 right-3 flex flex-col gap-1 z-10 select-none">
-      <button
-        on:click|stopPropagation={() => stepZoom(1)}
-        class="w-8 h-8 rounded-lg bg-white/90 dark:bg-gray-800/90 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors text-xl font-medium leading-none"
-        title="Zoom in (scroll up)"
-        aria-label="Zoom in"
-      >
-        <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
-      </button>
-      <button
-        on:click|stopPropagation={resetView}
-        class="w-8 h-8 rounded-lg bg-white/90 dark:bg-gray-800/90 border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors"
-        title="Reset view"
-        aria-label="Reset view"
-      >
-        <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" /><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></svg>
-      </button>
-      <button
-        on:click|stopPropagation={() => stepZoom(-1)}
-        class="w-8 h-8 rounded-lg bg-white/90 dark:bg-gray-800/90 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors text-xl font-medium leading-none"
-        title="Zoom out (scroll down)"
-        aria-label="Zoom out"
-      >
-        <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M3 8h10" />
-        </svg>
-      </button>
-    </div>
-
-    <!-- Signal loading hint (floating bottom-left) -->
-    {#if !signals}
-      <p class="absolute bottom-3 left-3 text-xs text-gray-600 dark:text-gray-300 pointer-events-none">Loading signal data…</p>
+<section class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden" aria-labelledby="history-heading">
+  <div class="px-6 pt-5 pb-3 flex items-baseline justify-between gap-4">
+    <h3 id="history-heading" class="text-base font-semibold text-gray-900 dark:text-white">History of this file</h3>
+    {#if tree}
+      <p class="text-sm text-gray-500 dark:text-gray-400">
+        {#if ingredientTotal === 0}
+          No ingredients
+        {:else}
+          {ingredientTotal} ingredient{ingredientTotal === 1 ? '' : 's'} in the provenance chain
+        {/if}
+      </p>
     {/if}
   </div>
-{:else}
-  <p class="text-center py-12 text-gray-600 dark:text-gray-300 text-sm">No manifest data</p>
-{/if}
+
+  {#if tree}
+    <!-- Tree canvas. Static and centred when it fits; pan/zoom only when it overflows.
+         role="application" is set only in pan mode, where arrow keys move the view. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions a11y_no_static_element_interactions -->
+    <div
+      bind:this={canvasEl}
+      bind:clientWidth={containerWidth}
+      use:panGestures
+      class="relative w-full overflow-hidden bg-gray-50 dark:bg-gray-900/60 border-y border-gray-100 dark:border-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
+      style="height: {canvasHeight}px; cursor: {needsPan ? (isDragging ? 'grabbing' : 'grab') : 'default'};"
+      role={needsPan ? 'application' : undefined}
+      tabindex={needsPan ? 0 : undefined}
+      aria-label={needsPan ? 'File history. Use the arrow keys to pan, plus or minus to zoom, and zero to reset the view.' : undefined}
+      on:mousedown={onMouseDown}
+      on:keydown={onKeyDown}
+      on:dragstart|preventDefault={() => {}}
+    >
+      <div
+        bind:this={contentEl}
+        use:observeSize
+        style="position: absolute; top: 0; left: 0; transform: translate({panX}px, {panY}px) scale({zoom}); transform-origin: 0 0;"
+      >
+        <TreeNode
+          node={tree}
+          isRoot={true}
+          {fileSrc}
+          fileMimeType={file?.type}
+          {selectedId}
+          onSelect={select}
+        />
+      </div>
+
+      {#if needsPan}
+        <div class="absolute bottom-3 right-3 flex flex-col gap-1 z-10 select-none">
+          <button on:click|stopPropagation={() => stepZoom(1)} class="zoom-btn" title="Zoom in (scroll up)" aria-label="Zoom in">+</button>
+          <button on:click|stopPropagation={resetView} class="zoom-btn" title="Reset view" aria-label="Reset view">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8v-2a2 2 0 0 1 2 -2h2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v2" /><path d="M16 20h2a2 2 0 0 0 2 -2v-2" /></svg>
+          </button>
+          <button on:click|stopPropagation={() => stepZoom(-1)} class="zoom-btn" title="Zoom out (scroll down)" aria-label="Zoom out">−</button>
+        </div>
+        <p class="absolute bottom-3 left-3 text-xs text-gray-500 dark:text-gray-400 pointer-events-none">Drag to pan · scroll to zoom</p>
+      {:else if !signals}
+        <p class="absolute bottom-3 left-3 text-xs text-gray-500 dark:text-gray-400 pointer-events-none">Loading signal data…</p>
+      {/if}
+    </div>
+
+    <!-- Selected card details -->
+    {#if selected && selectedVerdict}
+      <div class="px-6 py-5" aria-live="polite">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Selected</p>
+        <div class="flex items-start gap-4">
+          <div class="flex-shrink-0 w-24 h-24 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
+            {#if selected.id === '0' && fileSrc && file?.type.startsWith('image/')}
+              <img src={fileSrc} alt="" class="w-full h-full object-cover" />
+            {:else if selected.thumbnailSrc}
+              <img src={selected.thumbnailSrc} alt="" class="w-full h-full object-cover" />
+            {:else}
+              <svg class="w-8 h-8 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>
+            {/if}
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <StatusPill level={selectedVerdict.level} label={selectedVerdict.label} />
+              {#if selected.mimeType}
+                <span class="text-xs font-mono text-gray-500 dark:text-gray-400">{selected.mimeType}</span>
+              {/if}
+            </div>
+            <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white break-words">
+              {selected.title || selected.signer || 'Untitled'}
+            </p>
+            <dl class="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-0.5">
+              {#if selected.isStub}
+                <div>No embedded signer or manifest</div>
+              {:else}
+                {#if selected.signer}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Signed by </dt><dd class="inline">{selected.signer}</dd></div>{/if}
+                {#if selected.issuer}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Certificate issuer </dt><dd class="inline">{selected.issuer}</dd></div>{/if}
+                {#if selected.date}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Signed on </dt><dd class="inline">{selected.date}</dd></div>{/if}
+                {#if selected.claimGenerator}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Made with </dt><dd class="inline">{formatGenerator(selected.claimGenerator)}</dd></div>{/if}
+                {#if selectedRevocation}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Revocation </dt><dd class="inline">{selectedRevocation}</dd></div>{/if}
+              {/if}
+            </dl>
+            {#if selected.inceptions.length > 0 || selected.transformations.length > 0}
+              <div class="mt-2 flex flex-wrap gap-1">
+                {#each selected.inceptions as s}
+                  <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{s}</span>
+                {/each}
+                {#each selected.transformations as s}
+                  <span class="badge bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">{s}</span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <p class="mt-4 text-sm text-gray-700 dark:text-gray-300">{selectedVerdict.sentence}</p>
+        {#if selectedFailures.length > 0 && (selectedVerdict.level === 'invalid' || selectedVerdict.level === 'revoked')}
+          <ul class="mt-2 space-y-1 text-sm text-red-800 dark:text-red-300 list-disc pl-5">
+            {#each selectedFailures as f}
+              <li>{describeFailure(f.code, f.explanation)}</li>
+            {/each}
+          </ul>
+        {/if}
+
+        <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {#if selectedCodeCount > 0}
+            <details class="text-sm group">
+              <summary class="cursor-pointer text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white">
+                Validation codes ({selectedCodeCount})
+              </summary>
+              <ul class="mt-2 space-y-1 font-mono text-xs">
+                {#each selectedFailures as f}
+                  <li class="text-red-700 dark:text-red-300">✕ {f.code}</li>
+                {/each}
+                {#each selected.validationStatus?.success ?? [] as s}
+                  <li class="text-green-700 dark:text-green-300">✓ {s.code}</li>
+                {/each}
+                {#each selected.validationStatus?.informational ?? [] as s}
+                  <li class="text-gray-600 dark:text-gray-400">ⓘ {s.code}</li>
+                {/each}
+              </ul>
+            </details>
+          {/if}
+          <button class="text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline" on:click={() => dispatch('opentechnical')}>
+            View technical report →
+          </button>
+        </div>
+      </div>
+    {/if}
+  {:else}
+    <p class="text-center py-12 text-gray-600 dark:text-gray-300 text-sm">No manifest data</p>
+  {/if}
+</section>
+
+<style>
+  .zoom-btn {
+    width: 2rem;
+    height: 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    border: 1px solid rgb(229 231 235);
+    background: rgb(255 255 255 / 0.9);
+    color: rgb(75 85 99);
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+  .zoom-btn:hover { background: rgb(243 244 246); }
+  :global(.dark) .zoom-btn { border-color: rgb(55 65 81); background: rgb(31 41 55 / 0.9); color: rgb(209 213 219); }
+  :global(.dark) .zoom-btn:hover { background: rgb(55 65 81); }
+</style>

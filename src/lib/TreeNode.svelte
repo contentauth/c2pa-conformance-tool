@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { OverviewNode } from './types'
-  import { isOcspRevokedCode } from './constants'
+  import StatusPill from './StatusPill.svelte'
+  import { getNodeVerdict, dotClasses } from './verdict'
 
   export let node: OverviewNode
   export let isRoot = false
   export let fileSrc: string | undefined = undefined
   export let fileMimeType: string | undefined = undefined
+  export let selectedId: string | undefined = undefined
+  export let onSelect: (id: string) => void = () => {}
 
   const BROWSER_PREVIEWABLE_IMAGES = new Set([
     'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
@@ -14,27 +17,29 @@
 
   // Prefer the C2PA manifest's declared format (authoritative, read from file content)
   // over the browser-reported MIME type, which can be empty or generic.
-  $: effectiveMimeType = node.mimeType || fileMimeType || null
+  $: effectiveMimeType = node.mimeType || (isRoot ? fileMimeType : undefined) || null
 
-  $: isRevoked = node.isRevoked || (node.validationStatus?.failure?.some(f => isOcspRevokedCode(f.code)) ?? false)
+  // The root card shows the opened file itself when the browser can render it;
+  // every other card shows the thumbnail embedded in the manifest, if any.
+  $: imageSrc = (isRoot && fileSrc && BROWSER_PREVIEWABLE_IMAGES.has(effectiveMimeType ?? ''))
+    ? fileSrc
+    : node.thumbnailSrc
 
-  // Determines what to render in the card media area.
-  // 'video-live'  — root video file, show <video controls>
-  // 'audio-live'  — root audio file, show icon placeholder + <audio controls> below card
-  // 'image'       — previewable image or thumbnail, show <img>
-  // 'placeholder' — nothing renderable, show type icon
-  $: cardMedia = (() => {
-    if (fileSrc) {
-      if (effectiveMimeType?.startsWith('video/')) return 'video-live'
-      if (effectiveMimeType?.startsWith('audio/')) return 'audio-live'
-      if (effectiveMimeType?.startsWith('image/') && BROWSER_PREVIEWABLE_IMAGES.has(effectiveMimeType ?? '')) return 'image'
-      return 'placeholder'
-    }
-    if (node.thumbnailSrc) return 'image'
-    return 'placeholder'
-  })()
+  $: verdict = getNodeVerdict(node)
+  $: isSelected = node.id !== undefined && node.id === selectedId
+  $: signalText = [...node.inceptions, ...node.transformations].join(' · ')
 
-  $: imageSrc = cardMedia === 'image' ? (fileSrc ?? node.thumbnailSrc) : undefined
+  const RELATIONSHIP_LABELS: Record<string, string> = {
+    parentOf: 'Parent',
+    componentOf: 'Component',
+    inputTo: 'Input',
+  }
+  $: kicker = isRoot
+    ? 'This file'
+    : (node.relationship ? (RELATIONSHIP_LABELS[node.relationship] ?? node.relationship.replace(/([A-Z])/g, ' $1')) : 'Ingredient')
+
+  $: title = node.title || node.signer || (node.isStub ? 'Untitled ingredient' : 'Untitled')
+  $: subtitle = node.isStub ? 'No Content Credentials' : (node.signer || 'Unknown signer')
 
   // One width per child column — populated via bind:clientWidth.
   let colWidths: number[] = []
@@ -42,181 +47,92 @@
     colWidths = new Array(node.children.length).fill(0)
   }
 
-  const CONN_H = 56 // height of the connector SVG
+  const CONN_H = 40 // height of the connector SVG
 
   // One cubic-bezier path per child. Vertical tangents at both ends produce
   // smooth S-curves (or a straight line when child is directly below parent).
   $: connPaths = (() => {
     if (!colWidths.length || colWidths.some(w => w === 0)) return []
     const totalW = colWidths.reduce((a, b) => a + b, 0)
-    const px = totalW / 2      // parent x (center of row)
+    const px = totalW / 2
     const mid = CONN_H / 2
     let x = 0
     return colWidths.map(w => {
-      const cx = x + w / 2    // child x (center of this column)
+      const cx = x + w / 2
       x += w
       return `M ${px} 0 C ${px} ${mid}, ${cx} ${mid}, ${cx} ${CONN_H}`
     })
   })()
-
   $: connW = colWidths.reduce((a, b) => a + b, 0)
 
-  function formatRelationship(r: string): string {
-    return r.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim()
-  }
-
-  // Stubs can still carry signals overlaid from a flat ingredient's pseudo-manifest.
-  $: stubSignals = [...node.inceptions, ...node.transformations].join(', ')
-
-  $: cardAccessibleLabel = node.isStub
-    ? `${node.signer ?? 'Unknown source file'}. No Content Credentials.${stubSignals ? ` ${stubSignals}.` : ''}`
-    : `${isRoot ? 'Current file' : 'Source file'}${node.signer ? `, signed by ${node.signer}` : ''}${node.date ? `, ${node.date}` : ''}.`
+  $: cardAccessibleLabel = [
+    isRoot ? 'This file' : kicker,
+    title,
+    verdict.label,
+    node.isStub ? 'No Content Credentials' : (node.signer ? `signed by ${node.signer}` : ''),
+    node.date ?? '',
+    signalText,
+  ].filter(Boolean).join(', ')
 </script>
 
 <div class="flex flex-col items-center min-w-0">
-  <!-- Card -->
-  <div
+  <button
+    type="button"
     data-testid="tree-node-card"
-    role="group"
+    aria-pressed={isSelected}
     aria-label={cardAccessibleLabel}
-    class="relative rounded-2xl overflow-hidden border-2 transition-all w-[300px]
-      {node.isStub
-        ? 'border-dashed border-gray-300 dark:border-gray-600 cursor-default'
-        : isRevoked
-          ? 'border-red-500 shadow-lg cursor-default ring-2 ring-red-500/20'
-          : 'border-blue-500 shadow-lg cursor-default'}"
-    style="aspect-ratio: 4/3"
+    on:click={() => node.id && onSelect(node.id)}
+    class="relative w-[296px] flex items-center gap-3 p-3 text-left rounded-xl border bg-white dark:bg-gray-800 transition-shadow cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600
+      {node.isStub ? 'border-dashed border-gray-300 dark:border-gray-600' : verdict.level === 'invalid' || verdict.level === 'revoked' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'}
+      {isSelected ? 'ring-2 ring-blue-500 dark:ring-blue-400 shadow-md' : 'shadow-sm hover:shadow-md'}"
   >
-    <!-- Media fill -->
-    {#if cardMedia === 'video-live'}
-      <video src={fileSrc} controls playsinline class="absolute inset-0 w-full h-full object-cover">
-        <track kind="captions" />
-      </video>
-    {:else if cardMedia === 'audio-live'}
-      <div class="absolute inset-0 bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-        <svg class="w-10 h-10 text-gray-300 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-          <path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/><path d="M6 17v-13l12-2v13"/><path d="M15 15a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/>
-        </svg>
-      </div>
-    {:else if cardMedia === 'image'}
-      <img src={imageSrc} alt="" draggable="false" class="absolute inset-0 w-full h-full object-cover" />
-    {:else}
-      <!-- Placeholder icon: pick by content type -->
-      <div class="absolute inset-0 {node.isStub ? 'bg-gray-50 dark:bg-gray-900' : 'bg-gray-100 dark:bg-gray-800'} flex items-center justify-center">
-        {#if effectiveMimeType?.startsWith('video/')}
-          <svg class="w-10 h-10 text-gray-300 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-            <path d="M4 4m0 2a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 4l0 16"/><path d="M16 4l0 16"/><path d="M4 8l4 0"/><path d="M4 12l16 0"/><path d="M4 16l4 0"/><path d="M16 8l4 0"/><path d="M16 16l4 0"/>
-          </svg>
-        {:else if effectiveMimeType?.startsWith('audio/')}
-          <svg class="w-10 h-10 text-gray-300 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-            <path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/><path d="M6 17v-13l12-2v13"/><path d="M15 15a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/>
-          </svg>
-        {:else if effectiveMimeType?.startsWith('application/')}
-          <svg class="w-10 h-10 text-gray-300 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-            <path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 17h6"/><path d="M9 13h6"/>
-          </svg>
+    <!-- Thumbnail with status dot -->
+    <div class="relative flex-shrink-0 w-14 h-14">
+      <div class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900 flex items-center justify-center text-gray-400 dark:text-gray-500">
+        {#if imageSrc}
+          <img src={imageSrc} alt="" draggable="false" class="w-full h-full object-cover" />
         {:else}
-          <svg class="w-10 h-10 text-gray-300 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-            <path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6z"/><path d="M3 16l5-5c.928-.893 2.072-.893 3 0l5 5"/><path d="M14 14l1-1c.928-.893 2.072-.893 3 0l3 3"/>
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            {#if effectiveMimeType?.startsWith('video/')}
+              <path d="M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4z" /><path d="M3 6m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />
+            {:else if effectiveMimeType?.startsWith('audio/')}
+              <path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/><path d="M6 17v-13l12-2v13"/><path d="M15 15a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/>
+            {:else if effectiveMimeType?.startsWith('image/')}
+              <path d="M15 8h.01" /><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" /><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+            {:else}
+              <path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/>
+            {/if}
           </svg>
         {/if}
       </div>
-    {/if}
-
-    <!-- Top-left C2PA badge — hidden for stub nodes -->
-    {#if !node.isStub}
-      <div class="absolute top-2 left-2 flex items-center gap-1.5 backdrop-blur-sm rounded-lg px-2 py-1 shadow-sm {isRevoked ? 'bg-red-600 text-white font-semibold text-xs shadow-md ring-1 ring-red-700/50' : 'bg-white/90 dark:bg-gray-900/85 text-gray-700 dark:text-gray-300'}">
-        <img src="{import.meta.env.BASE_URL}content_credentials_icon.svg" alt="Content Credentials" class="w-3.5 h-3.5 flex-shrink-0 {isRevoked ? 'brightness-0 invert' : 'dark:brightness-0 dark:invert'}" />
-        {#if isRevoked}
-          <span class="flex items-center gap-1">
-            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
-            <span>Revoked</span>
-          </span>
-        {/if}
-      </div>
-    {/if}
-
-    <!-- Top-right OCSP Shield Badge — white shield icon on blue background -->
-    {#if !node.isStub && !isRevoked && (node.isFullChainOcsp ?? node.isOcspGood)}
-      <div
-        class="absolute top-2 right-2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-600 dark:bg-blue-500 text-white shadow-md ring-2 ring-white/90 dark:ring-gray-900/90 backdrop-blur-sm z-10 transition-transform hover:scale-105"
-        title="All certificates in the chain passed live OCSP checks"
-        aria-label="All certificates in the chain passed live OCSP checks"
+      <span
+        class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 ring-white dark:ring-gray-800 flex items-center justify-center text-white text-[11px] font-bold leading-none {dotClasses(verdict.level)}"
+        aria-hidden="true"
       >
-        <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-          <path d="M11.998 2l.118 .007l.059 .008l.061 .013l.111 .034a.993 .993 0 0 1 .217 .112l.104 .082l.255 .218a11 11 0 0 0 7.189 2.537l.342 -.01a1 1 0 0 1 1.005 .717a13 13 0 0 1 -9.208 16.25a1 1 0 0 1 -.502 0a13 13 0 0 1 -9.209 -16.25a1 1 0 0 1 1.005 -.717a11 11 0 0 0 7.531 -2.527l.263 -.225l.096 -.075a.993 .993 0 0 1 .217 -.112l.112 -.034a.97 .97 0 0 1 .119 -.021l.115 -.007zm3.71 7.293a1 1 0 0 0 -1.415 0l-3.293 3.292l-1.293 -1.292l-.094 -.083a1 1 0 0 0 -1.32 1.497l2 2l.094 .083a1 1 0 0 0 1.32 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z" />
-        </svg>
+        {#if verdict.level === 'trusted'}✓{:else if verdict.level === 'invalid' || verdict.level === 'revoked'}!{:else if verdict.level === 'untrusted'}!{:else}?{/if}
+      </span>
+    </div>
+
+    <!-- Text -->
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-[11px] font-semibold uppercase tracking-wider {isRoot ? 'text-blue-700 dark:text-blue-300' : 'text-gray-500 dark:text-gray-400'}">{kicker}</span>
+        <StatusPill level={verdict.level} label={verdict.label} />
       </div>
-    {/if}
-
-    <!-- Hover overlay for non-root -->
-    {#if !isRoot && !node.isStub}
-      <div class="absolute inset-0 bg-black/0 group-hover:bg-black/5 transition-colors pointer-events-none rounded-2xl"></div>
-    {/if}
-  </div>
-
-  <!-- Label below card -->
-  <div class="mt-2 text-center w-[300px] px-2">
-    <!-- Relationship (non-root only) -->
-    {#if !isRoot && node.relationship}
-      <p class="text-xs font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide mb-1">
-        {formatRelationship(node.relationship)}
-      </p>
-    {/if}
-
-    <!-- Tool / filename -->
-    <p class="text-xs font-semibold {node.isStub ? 'text-gray-600 dark:text-gray-300' : 'text-gray-800 dark:text-gray-200'} truncate">
-      {#if node.isStub}
-        {node.signer ?? 'Unknown file'}
-      {:else}
-        {node.signer ?? 'Unknown'}
+      <p class="mt-1 text-sm font-semibold text-gray-900 dark:text-white truncate" title={title}>{title}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400 truncate {node.isStub ? 'italic' : ''}">{subtitle}</p>
+      {#if signalText}
+        <p class="mt-0.5 text-xs text-blue-700 dark:text-blue-300 truncate" title={signalText}>{signalText}</p>
       {/if}
-    </p>
-
-    <!-- No credentials label for stubs -->
-    {#if node.isStub}
-      <p class="text-xs text-gray-600 dark:text-gray-300 mt-1 italic">No Content Credentials</p>
-    {:else if node.date}
-      <!-- Date -->
-      <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">{node.date}</p>
-    {/if}
-
-    <!-- Actions & Status Badges -->
-    {#if node.inceptions.length > 0 || node.transformations.length > 0 || isRevoked}
-      <div class="flex flex-wrap justify-center gap-1 mt-2">
-        {#if isRevoked}
-          <span class="badge bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 font-medium">Revoked</span>
-        {/if}
-        {#each node.inceptions as s}
-          <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{s}</span>
-        {/each}
-        {#each node.transformations as s}
-          <span class="badge bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">{s}</span>
-        {/each}
-      </div>
-    {/if}
-  </div>
-
-  <!-- Audio player — shown below the card for the root audio file -->
-  {#if cardMedia === 'audio-live' && fileSrc}
-    <audio src={fileSrc} controls class="w-[300px] mt-2 rounded-lg">
-      Your browser does not support audio playback.
-    </audio>
-  {/if}
+    </div>
+  </button>
 
   <!-- Subtree -->
   {#if node.children.length > 0}
-    <!-- SVG connector: one bezier curve from parent-center to each child-center -->
     <svg
       width={connW || 1}
       height={CONN_H}
-      class="mt-2 flex-shrink-0 overflow-visible text-gray-300 dark:text-gray-500"
+      class="flex-shrink-0 overflow-visible text-gray-300 dark:text-gray-600"
       aria-hidden="true"
     >
       {#each connPaths as d, i}
@@ -230,12 +146,10 @@
         />
       {/each}
     </svg>
-
-    <!-- Children row — no individual stems, the SVG handles the full span -->
     <div class="flex flex-row">
       {#each node.children as child, i}
-        <div class="flex flex-col items-center px-4" bind:clientWidth={colWidths[i]}>
-          <svelte:self node={child} isRoot={false} />
+        <div class="flex flex-col items-center px-3" bind:clientWidth={colWidths[i]}>
+          <svelte:self node={child} isRoot={false} {selectedId} {onSelect} />
         </div>
       {/each}
     </div>

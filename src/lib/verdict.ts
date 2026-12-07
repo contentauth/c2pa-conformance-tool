@@ -1,0 +1,196 @@
+/**
+ * Plain-language trust verdicts for the report header and for each card in
+ * the provenance tree. One place decides what "trusted" means so the header,
+ * the file card and the tree can never disagree.
+ */
+import type { ConformanceReport, OverviewNode } from './types'
+import type { CrJsonValidationStatus } from './crjson'
+import {
+  getActiveManifestValidationStatus,
+  getAllValidationFailures,
+  isReportOcspRevoked,
+  isReportOcspVerified,
+} from './crjson'
+import {
+  VALIDATION_STATUS,
+  VALIDATION_FAILURE_DESCRIPTIONS,
+  isOcspRevokedCode,
+} from './constants'
+
+export type VerdictLevel = 'trusted' | 'untrusted' | 'invalid' | 'revoked'
+export type TrustSource = 'c2pa' | 'itl' | 'test' | null
+export type RevocationState = 'full-chain' | 'good' | 'revoked' | 'unchecked'
+
+export interface ReportVerdict {
+  level: VerdictLevel
+  /** Short pill text, e.g. "Trusted via ITL". */
+  label: string
+  /** One plain-language sentence explaining the verdict. */
+  sentence: string
+  trustSource: TrustSource
+  revocation: RevocationState
+  /** Trust-relevant failures across the whole manifest store. */
+  failures: CrJsonValidationStatus[]
+}
+
+export const ITL_INFO_URL = 'https://c2pa.org/conformance/'
+
+export function describeFailure(code: string, explanation?: string): string {
+  return VALIDATION_FAILURE_DESCRIPTIONS[code] ?? explanation ?? `Validation failed (code: ${code})`
+}
+
+/** A failure list made only of "signer not on a trust list" is untrusted, not broken. */
+function onlyUntrustedSigner(failures: CrJsonValidationStatus[]): boolean {
+  return failures.length > 0 && failures.every(f => f.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED)
+}
+
+export function getReportVerdict(report: ConformanceReport): ReportVerdict {
+  const active = getActiveManifestValidationStatus(report)
+  const failures = getAllValidationFailures(report)
+  const icas = Object.values(report._icaOcsp ?? {})
+  const revoked = isReportOcspRevoked(report) || icas.some(ica => ica.status === 'revoked')
+  const ocspGood = isReportOcspVerified(report)
+
+  let revocation: RevocationState = 'unchecked'
+  if (revoked) revocation = 'revoked'
+  else if (ocspGood && icas.length > 0 && icas.every(ica => ica.status === 'good')) revocation = 'full-chain'
+  else if (ocspGood) revocation = 'good'
+
+  const hasTrustedCode = active?.success?.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED) ?? false
+  const trusted = hasTrustedCode && failures.length === 0 && !revoked
+
+  if (trusted) {
+    const trustSource: TrustSource = report.usedITL === true ? 'itl' : report.usedTestCerts === true ? 'test' : 'c2pa'
+    const label = trustSource === 'itl'
+      ? 'Trusted via ITL'
+      : trustSource === 'test'
+        ? 'Trusted via test certificate'
+        : 'Trusted'
+    const listName = trustSource === 'itl'
+      ? 'the Interim Trust List'
+      : trustSource === 'test'
+        ? 'a test certificate you loaded (not an official trust list)'
+        : 'the C2PA Trust List'
+    return {
+      level: 'trusted',
+      label,
+      sentence: `The signature is intact and the signer was verified against ${listName}.`,
+      trustSource,
+      revocation,
+      failures,
+    }
+  }
+
+  if (revoked) {
+    return {
+      level: 'revoked',
+      label: 'Certificate revoked',
+      sentence: 'A signing certificate in this file has been revoked by its issuer, so the signature can’t be trusted.',
+      trustSource: null,
+      revocation,
+      failures,
+    }
+  }
+
+  if (failures.length > 0 && !onlyUntrustedSigner(failures)) {
+    const first = failures.find(f => f.code !== VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED) ?? failures[0]
+    const more = failures.length - 1
+    return {
+      level: 'invalid',
+      label: 'Validation failed',
+      sentence: `${describeFailure(first.code, first.explanation)}${more > 0 ? ` (+${more} more issue${more > 1 ? 's' : ''})` : ''}`,
+      trustSource: null,
+      revocation,
+      failures,
+    }
+  }
+
+  return {
+    level: 'untrusted',
+    label: 'Not trusted',
+    sentence: 'The signer isn’t on any trust list this tool checks, so who made this file can’t be confirmed.',
+    trustSource: null,
+    revocation,
+    failures,
+  }
+}
+
+// ── Per-node verdicts for the provenance tree ─────────────────────────
+
+export type NodeVerdictLevel = VerdictLevel | 'none' | 'unknown'
+
+export interface NodeVerdict {
+  level: NodeVerdictLevel
+  label: string
+  sentence: string
+}
+
+export function getNodeVerdict(node: OverviewNode): NodeVerdict {
+  if (node.isStub) {
+    return {
+      level: 'none',
+      label: 'No credentials',
+      sentence: 'This ingredient has no Content Credentials of its own, so nothing about it can be verified.',
+    }
+  }
+  const vs = node.validationStatus
+  const failures = vs?.failure ?? []
+  if (node.isRevoked || failures.some(f => isOcspRevokedCode(f.code))) {
+    return {
+      level: 'revoked',
+      label: 'Revoked',
+      sentence: 'The signing certificate has been revoked by its issuer, so this signature can’t be trusted.',
+    }
+  }
+  if (failures.length > 0 && !onlyUntrustedSigner(failures)) {
+    return {
+      level: 'invalid',
+      label: 'Invalid',
+      sentence: 'The signature or content integrity could not be verified. This data must not be attributed to the signer.',
+    }
+  }
+  if (vs?.success?.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED) && failures.length === 0) {
+    return {
+      level: 'trusted',
+      label: 'Trusted',
+      sentence: 'The signature is intact and the signer is on a trust list.',
+    }
+  }
+  if (!vs || ((vs.success?.length ?? 0) + failures.length + (vs.informational?.length ?? 0) === 0)) {
+    return {
+      level: 'unknown',
+      label: 'Unknown',
+      sentence: 'No validation results were reported for this manifest.',
+    }
+  }
+  return {
+    level: 'untrusted',
+    label: 'Not trusted',
+    sentence: 'The signer isn’t on any trust list this tool checks.',
+  }
+}
+
+/** Tailwind classes for a status pill, shared by the header, file card and tree. */
+export function pillClasses(level: NodeVerdictLevel): string {
+  switch (level) {
+    case 'trusted':
+      return 'bg-green-50 text-green-800 ring-green-600/20 dark:bg-green-900/30 dark:text-green-300 dark:ring-green-400/30'
+    case 'invalid':
+    case 'revoked':
+      return 'bg-red-50 text-red-800 ring-red-600/20 dark:bg-red-900/30 dark:text-red-300 dark:ring-red-400/30'
+    case 'untrusted':
+      return 'bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300 dark:ring-amber-400/30'
+    default:
+      return 'bg-gray-100 text-gray-700 ring-gray-500/20 dark:bg-gray-800 dark:text-gray-300 dark:ring-gray-400/30'
+  }
+}
+
+export function dotClasses(level: NodeVerdictLevel): string {
+  switch (level) {
+    case 'trusted': return 'bg-green-600'
+    case 'invalid':
+    case 'revoked': return 'bg-red-600'
+    case 'untrusted': return 'bg-amber-500'
+    default: return 'bg-gray-400'
+  }
+}

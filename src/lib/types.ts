@@ -55,7 +55,12 @@ export interface ValidationStatusItem {
 
 /** Node in the overview provenance tree */
 export interface OverviewNode {
+  /** Stable path id within the tree ("0", "0.1", …); used for selection. */
+  id?: string
   manifestIdx: number
+  /** Display title: the file name for the root, the ingredient title otherwise. */
+  title?: string
+  issuer?: string
   claimGenerator?: string
   signer?: string
   mimeType?: string | null

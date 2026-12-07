@@ -60,6 +60,13 @@
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 text-sm font-bold transition-colors text-gray-500 dark:text-gray-400 hover:text-[#1e293b] dark:hover:text-white;
   }
+  /* Underline tab — lightweight view switcher in the result header. */
+  .tab {
+    @apply py-3 border-b-2 border-transparent text-sm font-semibold whitespace-nowrap transition-colors text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white;
+  }
+  .tab.is-active {
+    @apply border-blue-600 dark:border-blue-400 text-gray-900 dark:text-white;
+  }
   /* Icon-only — square toggle/control button. */
   .btn-icon {
     @apply inline-flex items-center justify-center p-2 rounded-lg transition-colors bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600;

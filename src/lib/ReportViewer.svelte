@@ -4,6 +4,9 @@
   import RubricsPanel from './RubricsPanel.svelte'
   import OverviewPanel from './OverviewPanel.svelte'
   import JsonViewer from './JsonViewer.svelte'
+  import AssetCard from './AssetCard.svelte'
+  import StatusPill from './StatusPill.svelte'
+  import { getReportVerdict, ITL_INFO_URL } from './verdict'
 import type {
     ConformanceReport,
     ValidationStatusItem,
@@ -20,7 +23,6 @@ import type {
     getSignatureInfo,
     getClaimInfo,
     getActiveManifestValidationStatus,
-    getAllValidationFailures,
     getAllValidationSuccesses,
     getAllValidationInformational,
     getManifestValidationStatus,
@@ -42,13 +44,12 @@ import type {
   type ReportTab = 'summary' | 'report' | 'crjson' | 'rubrics'
   let activeTab: ReportTab = 'summary'
 
-  const tabHeadings: Record<ReportTab, { title: string; subtitle: string }> = {
-    summary:  { title: 'Overview',           subtitle: 'Content Credentials summary' },
-    report:   { title: 'Conformance Report', subtitle: 'Manifest validation details' },
-    crjson:   { title: 'crJSON Output',      subtitle: 'crJSON-formatted validation results' },
-    rubrics:  { title: 'Asset Rubrics',      subtitle: 'Check crJSON against rubrics' },
-  }
-  $: heading = tabHeadings[activeTab]
+  const tabs: { id: ReportTab; label: string; hint: string }[] = [
+    { id: 'summary', label: 'Overview',         hint: 'What this file is and where it came from' },
+    { id: 'report',  label: 'Technical report', hint: 'Signatures, validation codes and assertions' },
+    { id: 'crjson',  label: 'crJSON',           hint: 'crJSON-formatted validation results' },
+    { id: 'rubrics', label: 'Rubrics',          hint: 'Evaluate this manifest against selectable rubrics' },
+  ]
   let copied = false
   let copyTimeout: ReturnType<typeof setTimeout> | null = null
   let mediaUrl: string | null = null
@@ -161,41 +162,22 @@ import type {
   // Get validation results from crJSON (document-level or per-manifest from c2pa-rs)
   $: validationResults = getActiveManifestValidationStatus(report)
 
-  // Get all validation failures from the report (including active and ingredients)
-  $: failures = report ? getAllValidationFailures(report) : []
-
   // Check if any certificate in the manifest store has been revoked via OCSP (leaf or ICA)
   $: hasRevokedCert = isReportOcspRevoked(report) || Object.values(report?._icaOcsp ?? {}).some((ica) => ica.status === 'revoked')
 
   // Check if OCSP notRevoked status exists anywhere in the report (active or any manifest, success or informational)
   $: isOcspVerified = isReportOcspVerified(report)
 
-  // Check if full-chain (leaf + ICA) OCSP is verified across the report
-  $: isFullChainOcspVerified = (() => {
-    if (!isOcspVerified) return false
-    if (!report?._icaOcsp || Object.keys(report._icaOcsp).length === 0) return false
-    const icas = Object.values(report._icaOcsp)
-    return icas.length > 0 && icas.every((ica) => ica.status === 'good')
-  })()
-
-  // Check if trusted from crJSON validationResults (must have trusted code AND no failures AND not revoked)
-  $: isTrusted = (validationResults?.success?.some((status) =>
-    status.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED
-  ) ?? false) && failures.length === 0 && !hasRevokedCert
+  // Single source of truth for the header pill, file card and summary sentence.
+  $: verdict = getReportVerdict(report)
+  $: isTrusted = verdict.level === 'trusted'
 
   function getFailureDescription(code: string, explanation?: string): string {
     return VALIDATION_FAILURE_DESCRIPTIONS[code] ?? explanation ?? `Validation failed (Code: ${code})`
   }
 
-  // Gate for the Rubrics tab: trusted signature is enough.
-  //
-  // We deliberately do NOT require an empty failure array. The rubrics
   // Check if signature is using Interim Trust List
   $: usedITL = report.usedITL === true
-
-  // Check if test certificates were actually needed for validation
-  // This is determined by validating twice in processFile - once with official TL, once with test certs
-  $: actuallyUsedTestCert = report.usedTestCerts === true
 
   // Disclose when this report required fetching a remote manifest, and from where
   $: fetchedRemoteManifest = report.fetchedRemoteManifest === true
@@ -553,150 +535,59 @@ import type {
   }
 </script>
 
-  <div class="text-left mt-8 animate-fade-in flex-1 flex flex-col min-h-0 {activeTab !== 'summary' ? 'mb-8' : ''}">
-  <!-- Prominent Validation Status Banner -->
-  <div class="mb-8 bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-sm">
-    <div class="flex items-center gap-4">
-      <div class={`flex-shrink-0 w-16 h-16 rounded-full flex items-center justify-center ${isTrusted ? 'bg-green-100 dark:bg-green-900/30' : 'bg-red-100 dark:bg-red-900/30'}`}>
-        {#if isTrusted}
-          <svg class="w-10 h-10 text-green-600 dark:text-green-300" viewBox="0 0 24 24" fill="currentColor"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.998 2l.118 .007l.059 .008l.061 .013l.111 .034a.993 .993 0 0 1 .217 .112l.104 .082l.255 .218a11 11 0 0 0 7.189 2.537l.342 -.01a1 1 0 0 1 1.005 .717a13 13 0 0 1 -9.208 16.25a1 1 0 0 1 -.502 0a13 13 0 0 1 -9.209 -16.25a1 1 0 0 1 1.005 -.717a11 11 0 0 0 7.531 -2.527l.263 -.225l.096 -.075a.993 .993 0 0 1 .217 -.112l.112 -.034a.97 .97 0 0 1 .119 -.021l.115 -.007zm3.71 7.293a1 1 0 0 0 -1.415 0l-3.293 3.292l-1.293 -1.292l-.094 -.083a1 1 0 0 0 -1.32 1.497l2 2l.094 .083a1 1 0 0 0 1.32 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z" /></svg>
-        {:else}
-          <svg class="w-10 h-10 text-red-600 dark:text-red-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M10 10l4 4m0 -4l-4 4" /></svg>
-        {/if}
-      </div>
-      <div class="flex-1">
-        <h2 class="text-xl font-semibold {isTrusted ? 'text-green-900 dark:text-green-300' : 'text-red-900 dark:text-red-300'} mb-1">
-          {#if isTrusted}
-            {#if usedITL}
-              Signature Trusted via ITL
-            {:else if actuallyUsedTestCert}
-              Signature Trusted via Test Certificate
-            {:else}
-              Signature Trusted
-            {/if}
-          {:else}
-            {#if hasRevokedCert}
-              Signature Not Trusted — Certificate Revoked ✕
-            {:else if failures.length > 0}
-              Validation Failed ✕
-            {:else}
-              Signature Not Trusted
-            {/if}
-          {/if}
-        </h2>
-        <div class="text-sm {isTrusted ? 'text-green-700 dark:text-gray-300' : 'text-red-700 dark:text-gray-300'}">
-          {#if usedITL && isTrusted}
-            Validated using Interim Trust List{#if isFullChainOcspVerified}{' '}and verified active (not revoked) via Full-Chain OCSP{:else if isOcspVerified}{' '}and verified active (not revoked) via OCSP{/if}
+  <div class="text-left mt-8 mb-8 animate-fade-in flex-1 flex flex-col min-h-0">
+  <!-- Result header: file name, one verdict pill, one sentence, view tabs -->
+  <header class="mb-6 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm">
+    <div class="px-6 pt-5 pb-4 flex flex-col sm:flex-row sm:items-start gap-4">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-3 flex-wrap">
+          <h2 class="text-xl font-semibold text-gray-900 dark:text-white truncate max-w-full" title={file?.name}>
+            {file?.name ?? 'Validation result'}
+          </h2>
+          <StatusPill level={verdict.level} label={verdict.label} size="md" />
+          {#if verdict.trustSource === 'itl'}
             <a
-              href="https://c2pa.org/conformance/"
+              href={ITL_INFO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 ml-2 text-xs underline hover:no-underline"
+              class="text-sm text-blue-700 dark:text-blue-300 underline hover:no-underline"
               title="The Interim Trust List (ITL) contains certificates that are in the process of C2PA certification"
-            >
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 9h.01" /><path d="M11 12h1v4h1" /></svg>
-              What is the ITL?
-            </a>
-          {:else if actuallyUsedTestCert && isTrusted}
-            Validated using custom test certificates{#if isFullChainOcspVerified}{' '}and verified active (not revoked) via Full-Chain OCSP{:else if isOcspVerified}{' '}and verified active (not revoked) via OCSP{/if} - not validated against official C2PA trust lists
-          {:else if isTrusted}
-            Validated against official C2PA Trust List{#if isFullChainOcspVerified}{' '}and verified active (not revoked) via Full-Chain OCSP{:else if isOcspVerified}{' '}and verified active (not revoked) via OCSP{/if}
-          {:else}
-            {#if failures.length > 0}
-              <span class="font-semibold">Validation failed with the following errors:</span>
-              <div class="mt-2 space-y-1 text-xs font-mono bg-red-50/50 dark:bg-gray-900/50 p-4 rounded-lg border border-red-100 dark:border-gray-700 w-full">
-                {#each failures as failure}
-                  <div class="flex items-start gap-2">
-                    <svg aria-hidden="true" class="w-3 h-3 text-red-700 dark:text-red-300 mt-1" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M2 2l8 8M10 2l-8 8" />
-                    </svg>
-                    <div class="flex-1 text-left">
-                      <span class="font-bold">{failure.code}:</span>
-                      <span class="text-gray-700 dark:text-gray-300">{getFailureDescription(failure.code, failure.explanation)}</span>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              The signing credential could not be validated against known trust lists
-            {/if}
+            >What is the ITL?</a>
           {/if}
         </div>
-        {#if (usedITL || actuallyUsedTestCert || isOcspVerified) && isTrusted}
-          <div class="mt-2 flex items-center gap-2 flex-wrap">
-            {#if usedITL}
-              <span class="inline-flex items-center gap-2 px-4 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 rounded-full text-xs font-semibold">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 9h.01" /><path d="M11 12h1v4h1" /></svg>
-                ITL Validated
-              </span>
+        <p class="mt-2 text-sm text-gray-700 dark:text-gray-300" aria-live="polite">{verdict.sentence}</p>
+        {#if usedTestCertificates || fetchedRemoteManifest}
+          <div class="mt-3 flex flex-wrap gap-2">
+            {#if usedTestCertificates}
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300"
+                title="This validation used custom test certificates. Results may differ from production validation using only the official C2PA trust list."
+              >Test certificates loaded</span>
             {/if}
-            {#if actuallyUsedTestCert}
-              <span class="inline-flex items-center gap-2 px-4 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 rounded-full text-xs font-semibold">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
-                Test Mode
-              </span>
-            {/if}
-            {#if isFullChainOcspVerified}
-              <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300 rounded-full text-xs font-semibold" title="Both leaf signer and issuing CA certificates verified active via live OCSP">
-                <svg class="w-3.5 h-3.5 text-green-600 dark:text-green-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10"/></svg>
-                Full-Chain OCSP Verified
-              </span>
-            {:else if isOcspVerified}
-              <span class="inline-flex items-center gap-1.5 px-3 py-1 bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-300 rounded-full text-xs font-semibold" title="Signer certificate verified active via live OCSP">
-                <svg class="w-3.5 h-3.5 text-green-600 dark:text-green-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10"/></svg>
-                OCSP Verified (Not Revoked)
-              </span>
+            {#if fetchedRemoteManifest}
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 ring-1 ring-inset ring-blue-600/20 dark:bg-blue-900/30 dark:text-blue-300"
+                title="This file had no embedded manifest. Its manifest was fetched with your consent and validated against this asset."
+              >Manifest fetched from <span class="font-mono">{remoteManifestHost}</span></span>
             {/if}
           </div>
         {/if}
       </div>
-    </div>
-  </div>
-
-  <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4">
-    <div>
-      <h2 class="text-xl font-semibold text-[#1e293b] dark:text-white">{heading.title}</h2>
-      <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">{heading.subtitle}</p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Report sections">
-      <button
-        class="btn-outline-gray {activeTab === 'summary' ? 'is-selected' : ''}"
-        on:click={() => activeTab = 'summary'}
-        aria-pressed={activeTab === 'summary'}
-      >
-        Summary
-      </button>
-      <button
-        class="btn-outline-gray {activeTab === 'report' ? 'is-selected' : ''}"
-        on:click={() => activeTab = 'report'}
-        aria-pressed={activeTab === 'report'}
-      >
-        Report
-      </button>
-      <button
-        class="btn-outline-gray {activeTab === 'crjson' ? 'is-selected' : ''}"
-        on:click={() => activeTab = 'crjson'}
-        aria-pressed={activeTab === 'crjson'}
-      >
-        crJSON
-      </button>
-      <button
-        class="btn-outline-gray {activeTab === 'rubrics' ? 'is-selected' : ''}"
-        on:click={() => activeTab = 'rubrics'}
-        title="Evaluate this manifest against selectable rubrics"
-        aria-pressed={activeTab === 'rubrics'}
-      >
-        Rubrics
-      </button>
-      <button
-        class="btn btn-primary"
-        on:click={handleNewFile}
-      >
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
-        New File
+      <button class="btn btn-primary shrink-0" on:click={handleNewFile}>
+        Check another file
       </button>
     </div>
-  </div>
+    <nav class="px-6 flex gap-6 border-t border-gray-100 dark:border-gray-700 overflow-x-auto overflow-y-hidden" aria-label="Report views">
+      {#each tabs as tab}
+        <button
+          class="tab {activeTab === tab.id ? 'is-active' : ''}"
+          on:click={() => activeTab = tab.id}
+          aria-current={activeTab === tab.id ? 'page' : undefined}
+          title={tab.hint}
+        >{tab.label}</button>
+      {/each}
+    </nav>
+  </header>
 
   <!-- Hidden file input -->
   <input
@@ -706,39 +597,6 @@ import type {
     accept="image/*,video/*,audio/*,.pdf,.dng,.arw,.cr2,.cr3,.nef,.orf,.rw2"
     class="hidden"
   />
-
-  {#if fetchedRemoteManifest}
-    <div class="mb-8 bg-blue-50 dark:bg-blue-900/30 border border-blue-300 dark:border-blue-700 rounded-2xl p-6 shadow-sm">
-      <div class="flex items-start gap-4">
-        <div class="flex-shrink-0 w-12 h-12 bg-blue-600 dark:bg-blue-700 rounded-full flex items-center justify-center text-white shadow-sm">
-          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 3a9 9 0 0 0 0 18" /><path d="M12 3a9 9 0 0 1 0 18" /><path d="M3 12h18" /></svg>
-        </div>
-        <div class="flex-1">
-          <h3 class="font-bold text-blue-900 dark:text-blue-300 text-lg mb-2">Remote Manifest Fetched</h3>
-          <p class="text-sm text-blue-800 dark:text-blue-300 leading-relaxed">
-            This file had no embedded manifest — its manifest was fetched from <span class="font-mono">{remoteManifestHost}</span> with your consent and validated against this asset.
-          </p>
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  {#if usedTestCertificates}
-    <div class="mb-8 bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700 rounded-2xl p-6 shadow-sm">
-      <div class="flex items-start gap-4">
-        <div class="flex-shrink-0 w-12 h-12 bg-amber-600 dark:bg-amber-700 rounded-full flex items-center justify-center text-white shadow-sm">
-          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
-        </div>
-        <div class="flex-1">
-          <h3 class="font-bold text-amber-900 dark:text-amber-300 text-lg mb-2">Test Certificate Mode Active</h3>
-          <p class="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
-            This validation used custom test certificates. Results may differ from production validation using only the official C2PA trust list.
-          </p>
-        </div>
-      </div>
-    </div>
-  {/if}
-
   <!-- Section Navigation — only relevant on the Formatted tab (anchors live there) -->
   {#if activeManifest && activeTab === 'report'}
     <div class="mb-6 flex items-center gap-1 flex-wrap">
@@ -770,8 +628,9 @@ import type {
   {/if}
 
   {#if activeTab === 'summary'}
-    <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden flex-1 flex flex-col min-h-0 mb-6">
-      <OverviewPanel {report} {file} />
+    <div class="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-start">
+      <AssetCard {report} {file} {verdict} signals={activeManifestSignals} />
+      <OverviewPanel {report} {file} on:opentechnical={() => { activeTab = 'report'; scrollToTop() }} />
     </div>
   {:else if activeTab === 'crjson'}
     <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm">

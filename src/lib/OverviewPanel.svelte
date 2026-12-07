@@ -77,26 +77,46 @@
 
   // ── Selection ─────────────────────────────────────────────────────────
 
-  let selectedId = '0'
-  $: if (report) selectedId = '0'
-  $: selected = findNode(tree, selectedId) ?? tree
+  // Nothing is selected at first: the file card beside the tree already
+  // describes this file, so details appear only once someone asks for them.
+  let selectedId: string | null = null
+  $: if (report) selectedId = null
+  $: selected = selectedId ? findNode(tree, selectedId) : null
   $: selectedVerdict = selected ? getNodeVerdict(selected) : null
   $: selectedFailures = selected?.validationStatus?.failure ?? []
-  $: selectedCodeCount = (selected?.validationStatus?.success?.length ?? 0) +
-    selectedFailures.length + (selected?.validationStatus?.informational?.length ?? 0)
-  $: selectedRevocation = !selected || selected.isStub
-    ? null
-    : selected.leafOcspStatus === 'revoked' || selected.icaOcspStatus === 'revoked'
-      ? 'Revoked'
-      : selected.isFullChainOcsp && selected.icaOcspStatus === 'good'
-        ? 'Not revoked (full chain)'
-        : selected.isOcspGood
-          ? 'Not revoked'
-          : 'Not checked'
+  $: selectedRevoked = !!selected && (selected.isRevoked === true || selected.leafOcspStatus === 'revoked' || selected.icaOcspStatus === 'revoked')
+  $: selectedKicker = !selected
+    ? ''
+    : selected.id === '0'
+      ? 'This file'
+      : ({ parentOf: 'Parent', componentOf: 'Component', inputTo: 'Input' } as Record<string, string>)[selected.relationship ?? ''] ?? 'Ingredient'
+  $: selectedThumb = !selected
+    ? undefined
+    : selected.id === '0' && fileSrc && file?.type.startsWith('image/')
+      ? fileSrc
+      : selected.thumbnailSrc
 
-  function select(id: string) {
+  let detailEl: HTMLElement | undefined
+
+  async function select(id: string) {
     if (didDrag) return
-    selectedId = id
+    // A second click on the selected card closes its details.
+    selectedId = selectedId === id ? null : id
+    if (selectedId) {
+      await tick()
+      // On small screens the panel can sit below the fold: bring it into view.
+      detailEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  }
+
+  function closeDetails() {
+    const id = selectedId
+    selectedId = null
+    // Return focus to the card whose details were open.
+    tick().then(() => {
+      const cards = canvasEl?.querySelectorAll<HTMLButtonElement>('[data-testid="tree-node-card"]')
+      cards?.forEach(c => { if (c.dataset.nodeId === id) c.focus() })
+    })
   }
 
   // ── Fit / pan / zoom ──────────────────────────────────────────────────
@@ -601,7 +621,7 @@
           isRoot={true}
           {fileSrc}
           fileMimeType={file?.type}
-          {selectedId}
+          selectedId={selectedId ?? undefined}
           onSelect={select}
         />
       </div>
@@ -620,87 +640,86 @@
       {/if}
     </div>
 
-    <!-- Selected card details -->
+    <!-- Details for the selected card. Not a popover: it sits in the page flow
+         (works the same on mobile) and is tied to the card by the shared blue
+         accent, a header that repeats the card's thumbnail and name, and a
+         close button. -->
     {#if selected && selectedVerdict}
-      <div class="px-6 py-5" aria-live="polite">
-        <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">Selected</p>
-        <div class="flex items-start gap-4">
-          <div class="flex-shrink-0 w-24 h-24 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
-            {#if selected.id === '0' && fileSrc && file?.type.startsWith('image/')}
-              <img src={fileSrc} alt="" class="w-full h-full object-cover" />
-            {:else if selected.thumbnailSrc}
-              <img src={selected.thumbnailSrc} alt="" class="w-full h-full object-cover" />
+      <section
+        bind:this={detailEl}
+        class="m-4 rounded-xl border border-blue-200 dark:border-blue-800 border-t-4 border-t-blue-500 dark:border-t-blue-400 bg-blue-50/40 dark:bg-blue-950/20 scroll-mt-24"
+        aria-label="Details for {selected.title || selected.signer || 'selected item'}"
+        aria-live="polite"
+      >
+        <header class="flex items-center gap-3 px-4 py-3 border-b border-blue-100 dark:border-blue-900/60">
+          <div class="flex-shrink-0 w-10 h-10 rounded-md overflow-hidden bg-white dark:bg-gray-900 flex items-center justify-center">
+            {#if selectedThumb}
+              <img src={selectedThumb} alt="" class="w-full h-full object-cover" />
             {:else}
-              <svg class="w-8 h-8 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>
+              <svg class="w-5 h-5 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                {#if selected.mimeType?.startsWith('image/')}
+                  <path d="M15 8h.01" /><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" /><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+                {:else}
+                  <path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/>
+                {/if}
+              </svg>
             {/if}
           </div>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <StatusPill level={selectedVerdict.level} label={selectedVerdict.label} />
-              {#if selected.mimeType}
-                <span class="text-xs font-mono text-gray-500 dark:text-gray-400">{selected.mimeType}</span>
-              {/if}
-            </div>
-            <p class="mt-1 text-lg font-semibold text-gray-900 dark:text-white break-words">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">Details · {selectedKicker}</p>
+            <p class="text-sm font-semibold text-gray-900 dark:text-white truncate" title={selected.title || selected.signer || ''}>
               {selected.title || selected.signer || 'Untitled'}
             </p>
-            <dl class="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-0.5">
-              {#if selected.isStub}
-                <div>No embedded signer or manifest</div>
-              {:else}
-                {#if selected.signer}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Signed by </dt><dd class="inline">{selected.signer}</dd></div>{/if}
-                {#if selected.issuer}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Certificate issuer </dt><dd class="inline">{selected.issuer}</dd></div>{/if}
-                {#if selected.date}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Signed on </dt><dd class="inline">{selected.date}</dd></div>{/if}
-                {#if selected.claimGenerator}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Made with </dt><dd class="inline">{formatGenerator(selected.claimGenerator)}</dd></div>{/if}
-                {#if selectedRevocation}<div><dt class="inline mr-1 text-gray-500 dark:text-gray-400">Revocation </dt><dd class="inline">{selectedRevocation}</dd></div>{/if}
-              {/if}
-            </dl>
-            {#if selected.inceptions.length > 0 || selected.transformations.length > 0}
-              <div class="mt-2 flex flex-wrap gap-1">
-                {#each selected.inceptions as s}
-                  <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{s}</span>
-                {/each}
-                {#each selected.transformations as s}
-                  <span class="badge bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">{s}</span>
-                {/each}
-              </div>
-            {/if}
           </div>
-        </div>
+          <StatusPill level={selectedVerdict.level} label={selectedVerdict.label} />
+          <button
+            type="button"
+            class="flex-shrink-0 p-1.5 rounded-md text-gray-500 hover:text-gray-900 hover:bg-blue-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-blue-900/40"
+            aria-label="Close details"
+            title="Close details"
+            on:click={closeDetails}
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
+          </button>
+        </header>
 
-        <p class="mt-4 text-sm text-gray-700 dark:text-gray-300">{selectedVerdict.sentence}</p>
-        {#if selectedFailures.length > 0 && (selectedVerdict.level === 'invalid' || selectedVerdict.level === 'revoked')}
-          <ul class="mt-2 space-y-1 text-sm text-red-800 dark:text-red-300 list-disc pl-5">
-            {#each selectedFailures as f}
-              <li>{describeFailure(f.code, f.explanation)}</li>
-            {/each}
-          </ul>
-        {/if}
-
-        <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-          {#if selectedCodeCount > 0}
-            <details class="text-sm group">
-              <summary class="cursor-pointer text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white">
-                Validation codes ({selectedCodeCount})
-              </summary>
-              <ul class="mt-2 space-y-1 font-mono text-xs">
-                {#each selectedFailures as f}
-                  <li class="text-red-700 dark:text-red-300">✕ {f.code}</li>
-                {/each}
-                {#each selected.validationStatus?.success ?? [] as s}
-                  <li class="text-green-700 dark:text-green-300">✓ {s.code}</li>
-                {/each}
-                {#each selected.validationStatus?.informational ?? [] as s}
-                  <li class="text-gray-600 dark:text-gray-400">ⓘ {s.code}</li>
-                {/each}
-              </ul>
-            </details>
+        <div class="px-4 py-4 text-sm">
+          <p class="text-gray-700 dark:text-gray-300">{selectedVerdict.sentence}</p>
+          {#if selectedFailures.length > 0 && (selectedVerdict.level === 'invalid' || selectedVerdict.level === 'revoked')}
+            <ul class="mt-2 space-y-1 text-red-800 dark:text-red-300 list-disc pl-5">
+              {#each selectedFailures as f}
+                <li>{describeFailure(f.code, f.explanation)}</li>
+              {/each}
+            </ul>
           {/if}
-          <button class="text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline" on:click={() => dispatch('opentechnical')}>
+
+          {#if !selected.isStub && (selected.signer || selected.date || selected.claimGenerator || selectedRevoked)}
+            <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+              {#if selected.signer}<dt class="text-gray-500 dark:text-gray-400">Signed by</dt><dd class="text-gray-900 dark:text-gray-100">{selected.signer}</dd>{/if}
+              {#if selected.date}<dt class="text-gray-500 dark:text-gray-400">Signed on</dt><dd class="text-gray-900 dark:text-gray-100">{selected.date}</dd>{/if}
+              {#if selected.claimGenerator}<dt class="text-gray-500 dark:text-gray-400">Made with</dt><dd class="text-gray-900 dark:text-gray-100">{formatGenerator(selected.claimGenerator)}</dd>{/if}
+              {#if selectedRevoked}<dt class="text-gray-500 dark:text-gray-400">Revocation</dt><dd class="text-red-700 dark:text-red-300 font-medium">Revoked</dd>{/if}
+            </dl>
+          {/if}
+
+          {#if selected.inceptions.length > 0 || selected.transformations.length > 0}
+            <div class="mt-3 flex flex-wrap gap-1">
+              {#each selected.inceptions as s}
+                <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">{s}</span>
+              {/each}
+              {#each selected.transformations as s}
+                <span class="badge bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">{s}</span>
+              {/each}
+            </div>
+          {/if}
+
+          <button class="mt-4 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline" on:click={() => dispatch('opentechnical')}>
             View technical report →
           </button>
         </div>
-      </div>
+      </section>
+    {:else}
+      <p class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">Select a card to see its details.</p>
     {/if}
   {:else}
     <p class="text-center py-12 text-gray-600 dark:text-gray-300 text-sm">No manifest data</p>

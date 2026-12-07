@@ -79,6 +79,7 @@
   <button
     type="button"
     data-testid="tree-node-card"
+    data-node-id={node.id}
     aria-pressed={isSelected}
     aria-label={cardAccessibleLabel}
     on:click={() => node.id && onSelect(node.id)}

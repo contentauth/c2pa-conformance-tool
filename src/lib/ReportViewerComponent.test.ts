@@ -420,7 +420,8 @@ describe('ReportViewer Component', () => {
     // File card and selected-card details both report the full-chain check
     const facts = container.querySelector('aside[aria-label="File details"]')
     expect(facts?.textContent).toContain('Not revoked (full chain)')
-    expect(getAllByText('Not revoked (full chain)').length).toBe(2)
+    // Only the file card shows it: tree details stay closed until a card is selected.
+    expect(getAllByText('Not revoked (full chain)').length).toBe(1)
 
     // Switch to Report tab to check Validation Status Details
     fireEvent.click(getByText('Technical report'))

@@ -8,7 +8,7 @@
   import { getClaimInfo, getSignatureInfo, getManifestValidationStatus, type CrJsonValidationStatus } from './crjson'
   import { evaluateReportSignals } from './summarySignals'
   import { getSignerName, cleanAgentName } from './generateSummary'
-  import { isOcspNotRevokedCode, isOcspRevokedCode } from './constants'
+  import { isOcspNotRevokedCode, isOcspRevokedCode, VALIDATION_FAILURE_DESCRIPTIONS } from './constants'
   import { getNodeVerdict, describeFailure } from './verdict'
 
   export let report: ConformanceReport
@@ -417,6 +417,25 @@
     stubTitle?: string
     stubFormat?: string
     thumbnailSrc?: string
+    recordedStatus?: CrJsonValidationResults
+  }
+
+  /** The validation results an ingredient assertion recorded for its manifest. */
+  function recordedIngredientStatus(v: Record<string, unknown>): CrJsonValidationResults | undefined {
+    // v3: validationResults.activeManifest { success, informational, failure }
+    const vr = v.validationResults as { activeManifest?: CrJsonValidationResults } | undefined
+    if (vr?.activeManifest && typeof vr.activeManifest === 'object') return vr.activeManifest
+    // v1/v2: a flat validationStatus list. Sort it by what each code means.
+    const list = (v.validationStatus ?? v.validation_status) as CrJsonValidationStatus[] | undefined
+    if (!Array.isArray(list) || list.length === 0) return undefined
+    const success: CrJsonValidationStatus[] = []
+    const failure: CrJsonValidationStatus[] = []
+    for (const st of list) {
+      if (!st || typeof st.code !== 'string') continue
+      if (VALIDATION_FAILURE_DESCRIPTIONS[st.code]) failure.push(st)
+      else success.push(st)
+    }
+    return { success, failure, informational: [] }
   }
 
   function ingredientThumbnailSrc(v: Record<string, unknown>, m: CrJsonManifestEntry): string | undefined {
@@ -481,6 +500,7 @@
       const stubTitle = (v.title ?? v['dc:title'] ?? v.dc_title) as string | undefined
       const stubFormat = (v.format ?? v['dc:format'] ?? v.dc_format) as string | undefined
       const resolvedThumbnailSrc = ingredientThumbnailSrc(v, m)
+      const recordedStatus = recordedIngredientStatus(v)
       // v1: c2pa_manifest is an object { url, alg, hash }
       // v2: active_manifest is a direct string (manifest label)
       const manifestRef = (typeof v.activeManifest === 'object' ? v.activeManifest : v.c2pa_manifest) as Record<string, unknown> | undefined
@@ -492,7 +512,7 @@
       } else {
         const childIdx = idx.get(parseManifestLabel(url))
         if (childIdx != null) {
-          out.push({ childIdx, ingredientKey: key, relationship, stubTitle, thumbnailSrc: resolvedThumbnailSrc })
+          out.push({ childIdx, ingredientKey: key, relationship, stubTitle, thumbnailSrc: resolvedThumbnailSrc, recordedStatus })
         } else {
           // Manifest referenced but not present in this report
           out.push({ childIdx: null, ingredientKey: key, relationship, stubTitle, stubFormat, thumbnailSrc: resolvedThumbnailSrc })
@@ -553,7 +573,7 @@
         // sigData has better relationship/index data for credentialed ingredients
         ...realSigEdges.map(e => {
           const crEdge = allCrJsonEdges.find(ce => ce.childIdx === e.index)
-          return { childIdx: e.index, relationship: e.relationship, stubTitle: crEdge?.stubTitle, thumbnailSrc: crEdge?.thumbnailSrc }
+          return { childIdx: e.index, relationship: e.relationship, stubTitle: crEdge?.stubTitle, thumbnailSrc: crEdge?.thumbnailSrc, recordedStatus: crEdge?.recordedStatus }
         }),
         // Uncredentialed ingredients from crJsonEdges, with any corresponding pseudo-manifest overlaid by assertion key
         ...allCrJsonEdges
@@ -579,6 +599,7 @@
         const child = buildTree(edge.childIdx, r, s, idx, new Set(visited), edge.thumbnailSrc)
         if (child) {
           child.relationship = edge.relationship
+          child.recordedStatus = edge.recordedStatus
           if (edge.stubTitle) child.title = edge.stubTitle
           children.push(child)
         } else if (!r.manifests?.[edge.childIdx]) {
@@ -627,6 +648,7 @@
       icaName: icaInfo?.icaSubjectCn,
       leafOcspStatus: isRevoked ? 'revoked' : isOcspGood ? 'good' : undefined,
       icaOcspStatus: icaInfo?.status,
+      isIngredient: rootIdx !== 0,
       validationStatus: (manifest.validationResults as CrJsonValidationResults | undefined) ?? (vStatus ? { success: vStatus.success, failure: vStatus.failure, informational: vStatus.informational } : undefined),
     }
   }

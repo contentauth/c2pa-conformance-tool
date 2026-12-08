@@ -87,6 +87,56 @@ describe('getNodeVerdict', () => {
     expect(getNodeVerdict(node({ validationStatus: { failure: [{ code: 'claimSignature.mismatch' }] } })).level).toBe('invalid')
   })
 
+  it('trusts an ingredient whose recorded results say trusted and whose deltas add no failure', () => {
+    // c2pa-rs reports ingredient manifests only as deltas, so no trust code here.
+    const v = getNodeVerdict(node({
+      isIngredient: true,
+      validationStatus: { success: [{ code: 'ingredient.manifest.validated' }, { code: 'signingCredential.ocsp.notRevoked' }], failure: [] },
+      recordedStatus: { success: [{ code: 'claimSignature.validated' }, { code: 'signingCredential.trusted' }], failure: [] },
+    }))
+    expect(v.level).toBe('trusted')
+  })
+
+  it('marks an ingredient untrusted when this check finds its signer untrusted, whatever was recorded', () => {
+    const v = getNodeVerdict(node({
+      isIngredient: true,
+      validationStatus: { failure: [{ code: 'signingCredential.untrusted' }] },
+      recordedStatus: { success: [{ code: 'signingCredential.trusted' }], failure: [] },
+    }))
+    expect(v.level).toBe('untrusted')
+  })
+
+  it('does not call an ingredient Not trusted just because no trust code was reported', () => {
+    const v = getNodeVerdict(node({
+      isIngredient: true,
+      validationStatus: { success: [{ code: 'ingredient.manifest.validated' }], failure: [] },
+    }))
+    expect(v.level).toBe('valid')
+    expect(v.label).toBe('Valid')
+  })
+
+  it('lets a delta success clear a recorded failure', () => {
+    const v = getNodeVerdict(node({
+      isIngredient: true,
+      validationStatus: { success: [{ code: 'signingCredential.trusted' }], failure: [] },
+      recordedStatus: { success: [], failure: [{ code: 'signingCredential.untrusted' }] },
+    }))
+    expect(v.level).toBe('trusted')
+  })
+
+  it('uses a full re-validation on its own, ignoring older recorded failures', () => {
+    // Older ingredients record no results, so c2pa-rs re-checks them in full.
+    const v = getNodeVerdict(node({
+      isIngredient: true,
+      validationStatus: {
+        success: [{ code: 'claimSignature.validated' }, { code: 'assertion.hashedURI.match' }],
+        failure: [{ code: 'signingCredential.untrusted' }],
+      },
+      recordedStatus: { success: [], failure: [{ code: 'assertion.hashedURI.mismatch' }] },
+    }))
+    expect(v.level).toBe('untrusted')
+  })
+
   it('is Unknown when no results were reported', () => {
     expect(getNodeVerdict(node({})).level).toBe('unknown')
   })

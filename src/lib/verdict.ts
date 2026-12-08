@@ -117,12 +117,47 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
 
 // ── Per-node verdicts for the provenance tree ─────────────────────────
 
-export type NodeVerdictLevel = VerdictLevel | 'none' | 'unknown'
+export type NodeVerdictLevel = VerdictLevel | 'valid' | 'none' | 'unknown'
 
 export interface NodeVerdict {
   level: NodeVerdictLevel
   label: string
   sentence: string
+}
+
+/**
+ * Combine an ingredient's recorded validation results with the deltas this
+ * check found. When the parent recorded results for an ingredient, c2pa-rs
+ * reports that ingredient only as deltas from them, so the recorded results
+ * are the baseline: a delta
+ * success clears a recorded failure with the same code, a delta failure adds
+ * one, and a trust result found now overrides the recorded one either way.
+ */
+function effectiveIngredientStatus(node: OverviewNode): { success: CrJsonValidationStatus[]; failure: CrJsonValidationStatus[] } {
+  const recorded = node.recordedStatus
+  const delta = node.validationStatus
+  const deltaSuccess = delta?.success ?? []
+  const deltaFailure = delta?.failure ?? []
+  // When nothing was recorded (older ingredients), c2pa-rs re-validates the
+  // ingredient in full, signature check included. Those results stand alone.
+  const fullRevalidation = [...deltaSuccess, ...deltaFailure].some(st => st.code.startsWith('claimSignature.'))
+  if (fullRevalidation || !recorded) return { success: deltaSuccess, failure: deltaFailure }
+  const deltaSuccessCodes = new Set(deltaSuccess.map(s => s.code))
+  const deltaFailureCodes = new Set(deltaFailure.map(f => f.code))
+  const untrustedNow = deltaFailureCodes.has(VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED)
+  const success = [...(recorded?.success ?? []), ...deltaSuccess].filter(s =>
+    !deltaFailureCodes.has(s.code) &&
+    !(untrustedNow && s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED),
+  )
+  const trustedNow = deltaSuccessCodes.has(VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED)
+  const failure = [
+    ...(recorded?.failure ?? []).filter(f =>
+      !deltaSuccessCodes.has(f.code) &&
+      !(trustedNow && f.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED),
+    ),
+    ...deltaFailure,
+  ]
+  return { success, failure }
 }
 
 export function getNodeVerdict(node: OverviewNode): NodeVerdict {
@@ -134,7 +169,9 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
     }
   }
   const vs = node.validationStatus
-  const failures = vs?.failure ?? []
+  const { success, failure: failures } = node.isIngredient
+    ? effectiveIngredientStatus(node)
+    : { success: vs?.success ?? [], failure: vs?.failure ?? [] }
   if (node.isRevoked || failures.some(f => isOcspRevokedCode(f.code))) {
     return {
       level: 'revoked',
@@ -149,14 +186,30 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
       sentence: 'The signature or content integrity could not be verified. This data must not be attributed to the signer.',
     }
   }
-  if (vs?.success?.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED) && failures.length === 0) {
+  if (failures.length > 0) {
+    return {
+      level: 'untrusted',
+      label: 'Not trusted',
+      sentence: 'The signer isn’t on any trust list this tool checks.',
+    }
+  }
+  if (success.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED)) {
     return {
       level: 'trusted',
       label: 'Trusted',
       sentence: 'The signature is intact and the signer is on a trust list.',
     }
   }
-  if (!vs || ((vs.success?.length ?? 0) + failures.length + (vs.informational?.length ?? 0) === 0)) {
+  if (node.isIngredient) {
+    // No failures now or when recorded, but no trust result either (older
+    // ingredients often recorded only failures).
+    return {
+      level: 'valid',
+      label: 'Valid',
+      sentence: 'The signature is intact and no problems were found. Whether the signer was on a trust list wasn’t recorded for this ingredient.',
+    }
+  }
+  if (!vs || ((vs.success?.length ?? 0) + (vs.failure?.length ?? 0) + (vs.informational?.length ?? 0) === 0)) {
     return {
       level: 'unknown',
       label: 'Unknown',
@@ -191,6 +244,7 @@ export function dotClasses(level: NodeVerdictLevel): string {
     case 'invalid':
     case 'revoked': return 'bg-red-600'
     case 'untrusted': return 'bg-amber-500'
+    case 'valid': return 'bg-gray-500'
     default: return 'bg-gray-400'
   }
 }

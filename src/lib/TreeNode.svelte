@@ -110,7 +110,7 @@
         class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 ring-white dark:ring-gray-800 flex items-center justify-center text-white text-[11px] font-bold leading-none {dotClasses(verdict.level)}"
         aria-hidden="true"
       >
-        {#if verdict.level === 'trusted'}✓{:else if verdict.level === 'invalid' || verdict.level === 'revoked'}!{:else if verdict.level === 'untrusted'}!{:else}?{/if}
+        {#if verdict.level === 'trusted' || verdict.level === 'valid'}✓{:else if verdict.level === 'invalid' || verdict.level === 'revoked'}!{:else if verdict.level === 'untrusted'}!{:else}?{/if}
       </span>
     </div>
 

@@ -79,7 +79,21 @@ export interface OverviewNode {
   icaName?: string
   leafOcspStatus?: string
   icaOcspStatus?: string
+  /**
+   * For a credentialed ingredient: the codes found when this check re-validated
+   * it, which c2pa-rs reports only as *deltas* from the recorded results. An
+   * empty or trust-free delta means "agrees with what was recorded", not
+   * "untrusted".
+   */
   validationStatus?: CrJsonValidationResults
+  /** True for any manifest other than the file's own active manifest. */
+  isIngredient?: boolean
+  /**
+   * The validation results the parent's ingredient assertion recorded when
+   * this ingredient was added (validationResults.activeManifest in v3, or the
+   * older validationStatus list).
+   */
+  recordedStatus?: CrJsonValidationResults
 }
 
 /** Node in the ingredient provenance tree */

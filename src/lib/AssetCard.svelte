@@ -188,7 +188,7 @@
       </div>
       {#if showItlHelp && verdict.signerTrustSource === 'itl'}
         <p id="itl-help" class="mt-1.5 text-xs text-gray-600 dark:text-gray-400">
-          The Interim Trust List holds certificates from signers who are still going through C2PA certification. It isn’t the official C2PA Trust List.
+          The Interim Trust List (ITL) predates the official C2PA TL and remains in place to support legacy systems. It was frozen in January 2026 and holds certificates from signers who produced assets prior to the launch of the C2PA Conformance Program.
         </p>
       {/if}
     </div>

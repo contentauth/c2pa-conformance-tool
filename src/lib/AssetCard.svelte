@@ -4,7 +4,7 @@
   import type { ManifestSignalsResult } from './rubrics/types'
   import { getClaimInfo, getSignatureInfo, getIngredientsFromManifest } from './crjson'
   import { generateManifestSummary, getSignerName, cleanAgentName } from './generateSummary'
-  import { ITL_INFO_URL, type ReportVerdict } from './verdict'
+  import type { ReportVerdict } from './verdict'
 
   export let report: ConformanceReport
   export let file: File | null = null
@@ -15,6 +15,7 @@
   export let highlighted = false
 
   let showRevocationHelp = false
+  let showItlHelp = false
 
   const BROWSER_PREVIEWABLE_IMAGES = new Set([
     'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
@@ -168,14 +169,28 @@
       <dt>Edits</dt>
       <dd class:muted={!edits}>{signals ? (edits || 'None declared') : 'Loading…'}</dd>
     </div>
-    <div class="fact">
-      <dt>Trust list</dt>
-      <dd class:good={verdict.level === 'trusted' && verdict.trustSource !== 'test'} class:test={verdict.signerTrustSource === 'test'} class:muted={verdict.signerTrustSource === null}>
-        {trustList}
-        {#if verdict.signerTrustSource === 'itl'}
-          <a href={ITL_INFO_URL} target="_blank" rel="noopener noreferrer" class="info-link" title="The Interim Trust List contains certificates that are in the process of C2PA certification" aria-label="What is the Interim Trust List? (opens in a new tab)">ⓘ</a>
-        {/if}
-      </dd>
+    <div class="py-2.5">
+      <div class="fact !p-0">
+        <dt>Trust list</dt>
+        <dd class:good={verdict.level === 'trusted' && verdict.trustSource !== 'test'} class:test={verdict.signerTrustSource === 'test'} class:muted={verdict.signerTrustSource === null}>
+          {trustList}
+          {#if verdict.signerTrustSource === 'itl'}
+            <button
+              type="button"
+              class="info-link rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              aria-expanded={showItlHelp}
+              aria-controls="itl-help"
+              aria-label="What is the Interim Trust List?"
+              on:click={() => showItlHelp = !showItlHelp}
+            >ⓘ</button>
+          {/if}
+        </dd>
+      </div>
+      {#if showItlHelp && verdict.signerTrustSource === 'itl'}
+        <p id="itl-help" class="mt-1.5 text-xs text-gray-600 dark:text-gray-400">
+          The Interim Trust List holds certificates from signers who are still going through C2PA certification. It isn’t the official C2PA Trust List.
+        </p>
+      {/if}
     </div>
     <div class="py-2.5">
       <div class="fact !p-0">

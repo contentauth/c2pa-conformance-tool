@@ -42,8 +42,6 @@ export interface ReportVerdict {
   failures: CrJsonValidationStatus[]
 }
 
-export const ITL_INFO_URL = 'https://c2pa.org/conformance/'
-
 export function describeFailure(code: string, explanation?: string): string {
   return VALIDATION_FAILURE_DESCRIPTIONS[code] ?? explanation ?? `Validation failed (code: ${code})`
 }
@@ -100,7 +98,7 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
         ? 'Trusted via test certificate'
         : 'Trusted'
     const listName = trustSource === 'itl'
-      ? 'the Interim Trust List'
+      ? 'the Interim Trust List, which holds certificates from signers still going through C2PA certification'
       : trustSource === 'test'
         ? 'a test certificate you loaded (not an official trust list)'
         : 'the C2PA Trust List'

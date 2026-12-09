@@ -6,7 +6,7 @@
   import JsonViewer from './JsonViewer.svelte'
   import AssetCard from './AssetCard.svelte'
   import StatusPill from './StatusPill.svelte'
-  import { getReportVerdict, reportPillLevel, ITL_INFO_URL } from './verdict'
+  import { getReportVerdict, reportPillLevel } from './verdict'
 import type {
     ConformanceReport,
     ValidationStatusItem,
@@ -599,15 +599,6 @@ import type {
             {file?.name ?? 'Validation result'}
           </h2>
           <StatusPill level={reportPillLevel(verdict)} label={verdict.label} size="md" />
-          {#if verdict.trustSource === 'itl'}
-            <a
-              href={ITL_INFO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-sm text-blue-700 dark:text-blue-300 underline hover:no-underline"
-              title="The Interim Trust List (ITL) contains certificates that are in the process of C2PA certification"
-            >What is the ITL?</a>
-          {/if}
         </div>
         <p class="mt-2 text-sm text-gray-700 dark:text-gray-300" aria-live="polite">
           {verdict.sentence}

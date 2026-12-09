@@ -260,7 +260,7 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
     // ingredients often recorded only failures).
     return {
       level: 'valid',
-      label: 'Valid',
+      label: 'Signature valid',
       sentence: 'The signature is intact and no problems were found. Whether the signer was on a trust list wasn’t recorded for this ingredient.',
     }
   }

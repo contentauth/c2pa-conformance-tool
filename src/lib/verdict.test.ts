@@ -150,7 +150,7 @@ describe('getNodeVerdict', () => {
       validationStatus: { success: [{ code: 'ingredient.manifest.validated' }], failure: [] },
     }))
     expect(v.level).toBe('valid')
-    expect(v.label).toBe('Valid')
+    expect(v.label).toBe('Signature valid')
   })
 
   it('lets a delta success clear a recorded failure', () => {

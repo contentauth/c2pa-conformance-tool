@@ -14,7 +14,7 @@
   export let report: ConformanceReport
   export let file: File | null = null
 
-  const dispatch = createEventDispatcher<{ opentechnical: void }>()
+  const dispatch = createEventDispatcher<{ opentechnical: number; selectroot: void }>()
 
   // Object URL for the opened file — revoked when file changes or component is destroyed
   let fileSrc: string | undefined
@@ -128,6 +128,13 @@
 
   async function select(id: string) {
     if (didDrag) return
+    // The file card beside the tree already describes this file, so the root
+    // card points there instead of opening a panel that repeats it.
+    if (id === '0') {
+      selectedId = null
+      dispatch('selectroot')
+      return
+    }
     // A second click on the selected card closes its details.
     if (selectedId === id) { closeDetails(); return }
     selectedId = id
@@ -827,7 +834,6 @@
         on:keydown={(e) => { if (e.key === 'Escape') { closeDetails(); e.stopPropagation() } }}
         class="m-4 xl:m-0 xl:absolute xl:top-4 xl:right-4 xl:w-[340px] xl:max-h-[calc(100%-4.5rem)] xl:overflow-y-auto z-20 bg-white dark:bg-gray-800 rounded-xl border border-blue-200 dark:border-blue-800 border-t-4 border-t-blue-500 dark:border-t-blue-400 scroll-mt-24 shadow-sm xl:shadow-lg"
         aria-label="Details for {selected.title || selected.signer || 'selected item'}"
-        aria-live="polite"
       >
         <header class="flex items-center gap-3 px-4 py-3 border-b border-blue-100 dark:border-blue-900/60">
           <div class="flex-shrink-0 w-10 h-10 rounded-md overflow-hidden bg-white dark:bg-gray-900 flex items-center justify-center">
@@ -891,9 +897,11 @@
             </div>
           {/if}
 
-          <button class="mt-4 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline" on:click={() => dispatch('opentechnical')}>
-            View technical report →
-          </button>
+          {#if !selected.isStub}
+            <button class="mt-4 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline" on:click={() => selected && dispatch('opentechnical', selected.manifestIdx)}>
+              View in technical report →
+            </button>
+          {/if}
         </div>
       </section>
     {/if}

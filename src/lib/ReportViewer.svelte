@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy } from 'svelte'
+  import { createEventDispatcher, onDestroy, tick } from 'svelte'
   import ManifestSummary from './ManifestSummary.svelte'
   import RubricsPanel from './RubricsPanel.svelte'
   import OverviewPanel from './OverviewPanel.svelte'
@@ -90,6 +90,60 @@ import type {
 
   function scrollToTop() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // Briefly outlines the validation card a deep link landed on.
+  let highlightedManifest: number | null = null
+  let _highlightTimer: ReturnType<typeof setTimeout> | undefined
+  onDestroy(() => clearTimeout(_highlightTimer))
+
+  /**
+   * Open the Technical report at one manifest's validation results, or at the
+   * validation section as a whole. Falls back to the top of the tab.
+   */
+  async function openTechnical(manifestIdx?: number) {
+    activeTab = 'report'
+    await tick()
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const card = manifestIdx != null && manifestIdx >= 0 ? document.getElementById(`validation-manifest-${manifestIdx}`) : null
+    const target = card ?? document.getElementById('validation-status')
+    if (!target) { scrollToTop(); return }
+    target.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+    target.focus({ preventScroll: true })
+    if (card && manifestIdx != null) {
+      highlightedManifest = manifestIdx
+      clearTimeout(_highlightTimer)
+      _highlightTimer = setTimeout(() => { highlightedManifest = null }, 2000)
+    }
+  }
+
+  // The tree's root card points at the file card rather than repeating it.
+  let fileCardHighlighted = false
+  let _fileCardTimer: ReturnType<typeof setTimeout> | undefined
+  onDestroy(() => clearTimeout(_fileCardTimer))
+  async function revealFileCard() {
+    fileCardHighlighted = true
+    await tick()
+    const el = document.getElementById('file-card')
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+    el?.focus({ preventScroll: true })
+    clearTimeout(_fileCardTimer)
+    _fileCardTimer = setTimeout(() => { fileCardHighlighted = false }, 1600)
+  }
+
+  // Tabs follow the ARIA tabs pattern: arrow keys, Home and End move between
+  // them and select as they go.
+  function onTabKeydown(e: KeyboardEvent, i: number) {
+    let next = -1
+    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = tabs.length - 1
+    if (next < 0) return
+    e.preventDefault()
+    activeTab = tabs[next].id
+    document.getElementById(`report-tab-${tabs[next].id}`)?.focus()
   }
 
   // Create object URL for media preview
@@ -555,7 +609,14 @@ import type {
             >What is the ITL?</a>
           {/if}
         </div>
-        <p class="mt-2 text-sm text-gray-700 dark:text-gray-300" aria-live="polite">{verdict.sentence}</p>
+        <p class="mt-2 text-sm text-gray-700 dark:text-gray-300" aria-live="polite">
+          {verdict.sentence}
+          {#if verdict.level === 'invalid' || verdict.level === 'revoked'}
+            <button type="button" class="ml-1 font-semibold text-blue-700 dark:text-blue-300 hover:underline whitespace-nowrap" on:click={() => openTechnical()}>
+              {verdict.failures.length > 1 ? `See all ${verdict.failures.length} issues` : 'See details'} →
+            </button>
+          {/if}
+        </p>
         {#if (usedTestCertificates && verdict.trustSource !== 'test') || fetchedRemoteManifest}
           <div class="mt-3 flex flex-wrap gap-2">
             {#if usedTestCertificates && verdict.trustSource !== 'test'}
@@ -577,16 +638,22 @@ import type {
         Check another file
       </button>
     </div>
-    <nav class="px-6 flex gap-6 border-t border-gray-100 dark:border-gray-700 overflow-x-auto overflow-y-hidden" aria-label="Report views">
-      {#each tabs as tab}
+    <div class="px-6 flex gap-6 border-t border-gray-100 dark:border-gray-700 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Report views">
+      {#each tabs as tab, i}
         <button
+          type="button"
+          role="tab"
+          id="report-tab-{tab.id}"
           class="tab {activeTab === tab.id ? 'is-active' : ''}"
+          aria-selected={activeTab === tab.id}
+          aria-controls="report-tabpanel"
+          tabindex={activeTab === tab.id ? 0 : -1}
           on:click={() => activeTab = tab.id}
-          aria-current={activeTab === tab.id ? 'page' : undefined}
+          on:keydown={(e) => onTabKeydown(e, i)}
           title={tab.hint}
         >{tab.label}</button>
       {/each}
-    </nav>
+    </div>
   </header>
 
   <!-- Hidden file input -->
@@ -627,10 +694,11 @@ import type {
     </button>
   {/if}
 
+  <div role="tabpanel" id="report-tabpanel" aria-labelledby="report-tab-{activeTab}">
   {#if activeTab === 'summary'}
     <div class="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-stretch">
-      <AssetCard {report} {file} {verdict} signals={activeManifestSignals} />
-      <OverviewPanel {report} {file} on:opentechnical={() => { activeTab = 'report'; scrollToTop() }} />
+      <AssetCard {report} {file} {verdict} signals={activeManifestSignals} highlighted={fileCardHighlighted} />
+      <OverviewPanel {report} {file} on:opentechnical={(e) => openTechnical(e.detail)} on:selectroot={revealFileCard} />
     </div>
   {:else if activeTab === 'crjson'}
     <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm">
@@ -799,7 +867,7 @@ import type {
     <div class="space-y-8">
       {#if activeManifest}
         <!-- Validation Status Details Section -->
-        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm" id="validation-status">
+        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm scroll-mt-24 focus:outline-none" id="validation-status" tabindex="-1">
           <div class="flex items-center gap-4 mb-6">
             <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
               <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" /></svg>
@@ -809,7 +877,11 @@ import type {
           {#if validationGroups && validationGroups.length > 0}
             <div class="space-y-6">
               {#each validationGroups as group}
-                <div class="manifest-group-card border border-gray-200 dark:border-gray-700 rounded-2xl p-6 bg-gray-50/30 dark:bg-gray-900/10 shadow-sm">
+                <div
+                  id="validation-manifest-{group.index}"
+                  tabindex="-1"
+                  class="manifest-group-card border rounded-2xl p-6 bg-gray-50/30 dark:bg-gray-900/10 shadow-sm scroll-mt-24 focus:outline-none transition-[box-shadow,border-color] duration-300 motion-reduce:transition-none {highlightedManifest === group.index ? 'border-blue-500 ring-2 ring-blue-500/40' : 'border-gray-200 dark:border-gray-700'}"
+                >
                   <h4 class="font-bold text-[#1e293b] dark:text-white mb-4 flex items-center gap-2 flex-wrap">
                     {#if group.isActive}
                       <span class="badge bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300">Active Asset</span>
@@ -1197,5 +1269,6 @@ import type {
       {/if}
     </div>
   {/if}
+  </div>
 
 </div>

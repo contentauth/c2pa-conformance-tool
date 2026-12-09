@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { OverviewNode } from './types'
   import StatusPill from './StatusPill.svelte'
-  import { getNodeVerdict, dotClasses } from './verdict'
+  import { getNodeVerdict } from './verdict'
 
   export let node: OverviewNode
   export let isRoot = false
@@ -72,6 +72,7 @@
     node.isStub ? 'No Content Credentials' : (node.signer ? `signed by ${node.signer}` : ''),
     node.date ?? '',
     signalText,
+    isRoot ? 'Show file details' : '',
   ].filter(Boolean).join(', ')
 </script>
 
@@ -80,14 +81,14 @@
     type="button"
     data-testid="tree-node-card"
     data-node-id={node.id}
-    aria-pressed={isSelected}
+    aria-pressed={isRoot ? undefined : isSelected}
     aria-label={cardAccessibleLabel}
     on:click={() => node.id && onSelect(node.id)}
     class="group relative w-[312px] flex items-center gap-3 py-3 pl-3 pr-2 text-left rounded-xl border bg-white dark:bg-gray-800 transition-[box-shadow,border-color,transform] duration-150 motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600
       {node.isStub ? 'border-dashed border-gray-300 dark:border-gray-600' : verdict.level === 'invalid' || verdict.level === 'revoked' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700'}
       {isSelected ? 'ring-2 ring-blue-500 dark:ring-blue-400 shadow-md' : 'shadow-sm hover:shadow-md hover:border-blue-300 dark:hover:border-blue-500 hover:-translate-y-px motion-reduce:hover:translate-y-0'}"
   >
-    <!-- Thumbnail with status dot -->
+    <!-- Thumbnail -->
     <div class="relative flex-shrink-0 w-14 h-14">
       <div class="w-14 h-14 rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900 flex items-center justify-center text-gray-400 dark:text-gray-500">
         {#if imageSrc}
@@ -106,12 +107,6 @@
           </svg>
         {/if}
       </div>
-      <span
-        class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 ring-white dark:ring-gray-800 flex items-center justify-center text-white text-[11px] font-bold leading-none {dotClasses(verdict.level)}"
-        aria-hidden="true"
-      >
-        {#if verdict.level === 'trusted' || verdict.level === 'test' || verdict.level === 'valid'}✓{:else if verdict.level === 'invalid' || verdict.level === 'revoked'}!{:else if verdict.level === 'untrusted'}!{:else}?{/if}
-      </span>
     </div>
 
     <!-- Text -->

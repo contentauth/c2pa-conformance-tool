@@ -48,10 +48,10 @@
     return m
   })()
 
-  $: tree = finalizeTree(buildTree(0, report, signals, labelIndex), file)
+  $: tree = finalizeTree(buildTree(0, report, signals, labelIndex), file, report)
 
   /** Give every node a stable path id and the root its file name. */
-  function finalizeTree(root: OverviewNode | null, f: File | null): OverviewNode | null {
+  function finalizeTree(root: OverviewNode | null, f: File | null, r: ConformanceReport): OverviewNode | null {
     if (!root) return null
     const walk = (n: OverviewNode, id: string) => {
       n.id = id
@@ -59,6 +59,9 @@
     }
     walk(root, '0')
     if (f && !root.title) root.title = f.name
+    // usedTestCerts is decided from this file's own signer, so it applies to
+    // the root only; ingredients don't record which list trusted them.
+    root.testTrust = r.usedTestCerts === true
     return root
   }
 
@@ -132,35 +135,72 @@
     // From xl up the details float over the right of the tree, so pan just
     // enough to keep the chosen card beside them rather than under them.
     // Below that they stack under the tree, so bring them into view.
-    if (isWide) revealBesideDetails(id)
+    if (isWide) revealCard(id)
     else detailEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
   }
 
   // Gap kept between a revealed card and the edges of the visible area.
   const REVEAL_GAP = 16
+  // Height of the hint/zoom-bar row along the bottom of the stage.
+  const CONTROLS_H = 40
   let animatePan = false
   let _panAnimTimer: ReturnType<typeof setTimeout> | undefined
 
-  function revealBesideDetails(id: string) {
-    if (!canvasEl || !detailEl) return
+  /**
+   * Pan just enough to bring a card fully into view. From xl up, with details
+   * open, the panel covers the right of the stage, so that part doesn't count.
+   */
+  function revealCard(id: string, animate = true) {
+    if (!canvasEl) return
     const card = canvasEl.querySelector<HTMLElement>(`[data-testid="tree-node-card"][data-node-id="${id}"]`)
     if (!card) return
     const stage = canvasEl.getBoundingClientRect()
     const c = card.getBoundingClientRect()
     // offsetWidth ignores the panel's slide-in transform, so this is its
     // resting width. The panel sits 1rem in from the right edge.
-    const visibleRight = stage.right - detailEl.offsetWidth - 16 - REVEAL_GAP
+    const panelW = isWide && detailEl ? detailEl.offsetWidth + 16 : 0
     const visibleLeft = stage.left + REVEAL_GAP
+    const visibleRight = stage.right - panelW - REVEAL_GAP
+    const visibleTop = stage.top + REVEAL_GAP
+    const visibleBottom = stage.bottom - CONTROLS_H
     let dx = 0
     if (c.right > visibleRight) dx = visibleRight - c.right
     // Never push the card off the left edge to clear the panel.
     if (c.left + dx < visibleLeft) dx = visibleLeft - c.left
-    if (dx === 0) return
-    animatePan = !reduceMotion
+    let dy = 0
+    if (c.bottom > visibleBottom) dy = visibleBottom - c.bottom
+    if (c.top + dy < visibleTop) dy = visibleTop - c.top
+    if (dx === 0 && dy === 0) return
+    animatePan = animate && !reduceMotion
     panX += dx
+    panY += dy
     userMoved = true
     clearTimeout(_panAnimTimer)
     _panAnimTimer = setTimeout(() => { animatePan = false }, panelMs + 20)
+  }
+
+  // Keyboard focus on a card that's off-screen or under the details panel
+  // brings it into view. Mouse focus doesn't, so a drag never jumps.
+  function onFocusIn(e: FocusEvent) {
+    const el = e.target as HTMLElement | null
+    if (!el?.dataset?.nodeId) return
+    let keyboard = true
+    try { keyboard = el.matches(':focus-visible') } catch { /* older engines */ }
+    if (keyboard) revealCard(el.dataset.nodeId)
+  }
+
+  // The stage clips its content, but browsers still scroll it to show a
+  // focused card, leaving an offset that panning and Reset can't see. Fold any
+  // such scroll into the pan so the view stays put and the offset is cleared.
+  function onCanvasScroll() {
+    if (!canvasEl) return
+    const { scrollLeft, scrollTop } = canvasEl
+    if (scrollLeft === 0 && scrollTop === 0) return
+    canvasEl.scrollLeft = 0
+    canvasEl.scrollTop = 0
+    panX -= scrollLeft
+    panY -= scrollTop
+    userMoved = true
   }
 
   function closeDetails() {
@@ -169,15 +209,15 @@
     // Return focus to the card whose details were open.
     tick().then(() => {
       const cards = canvasEl?.querySelectorAll<HTMLButtonElement>('[data-testid="tree-node-card"]')
-      cards?.forEach(c => { if (c.dataset.nodeId === id) c.focus() })
+      cards?.forEach(c => { if (c.dataset.nodeId === id) c.focus({ preventScroll: true }) })
     })
   }
 
   // ── Fit / pan / zoom ──────────────────────────────────────────────────
   // Small trees start at 1:1 and centred; big ones (needsPan) start zoomed
-  // out to fit. Dragging and the zoom bar always work. Plain wheel/one-finger
-  // gestures act on the tree only when it overflows, so small trees don't
-  // hijack page scrolling; pinch and ⌘/Ctrl+scroll always zoom.
+  // out to fit. Mouse drag, arrow keys and the zoom bar always work. Plain
+  // scrolling and one-finger swipes always scroll the page, never the tree:
+  // zoom needs ⌘/Ctrl+scroll or a pinch, and touch panning needs two fingers.
 
   const MIN_ZOOM = 0.25
   const MAX_ZOOM = 2
@@ -326,72 +366,91 @@
   }
 
   // Wheel and touch listeners need { passive: false } so they can stop the page
-  // scrolling, which they do only while zooming or panning.
+  // scrolling, which they do only for ⌘/Ctrl+scroll and two-finger gestures.
   let _lastTouchDist = 0
+  let _lastMidX = 0
+  let _lastMidY = 0
+  // Briefly highlights the hint when someone scrolls over the tree expecting
+  // it to zoom, so they learn the modifier instead of feeling stuck.
+  let nudge = false
+  let _nudgeTimer: ReturnType<typeof setTimeout> | undefined
+  function showNudge() {
+    nudge = true
+    clearTimeout(_nudgeTimer)
+    _nudgeTimer = setTimeout(() => { nudge = false }, 1500)
+  }
+  let usedTouch = false
+
   function panGestures(node: HTMLDivElement) {
     function onWheel(e: WheelEvent) {
-      // A trackpad pinch arrives as a wheel event with ctrlKey set. When the
-      // tree fits, a plain scroll keeps scrolling the page.
-      if (!needsPan && !e.ctrlKey && !e.metaKey) return
+      // A trackpad pinch arrives as a wheel event with ctrlKey set.
+      if (!e.ctrlKey && !e.metaKey) {
+        if (needsPan) showNudge()
+        return
+      }
       e.preventDefault()
       const rect = node.getBoundingClientRect()
       const delta = e.deltaY !== 0 ? e.deltaY : -e.deltaX
       const factor = 1 - Math.sign(delta) * Math.min(Math.abs(delta) * 0.002, 0.15)
       applyZoom(zoom * factor, e.clientX - rect.left, e.clientY - rect.top)
     }
+    function twoFinger(e: TouchEvent) {
+      const [a, b] = [e.touches[0], e.touches[1]]
+      return {
+        dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+        midX: (a.clientX + b.clientX) / 2,
+        midY: (a.clientY + b.clientY) / 2,
+      }
+    }
     function onTouchStart(e: TouchEvent) {
-      if (e.touches.length === 1) {
-        if (!needsPan) return
-        isDragging = true
-        _dragStartX = e.touches[0].clientX
-        _dragStartY = e.touches[0].clientY
-        _dragStartPanX = panX
-        _dragStartPanY = panY
-        _lastTouchDist = 0
-      } else if (e.touches.length === 2) {
-        isDragging = false
-        _lastTouchDist = Math.hypot(
-          e.touches[1].clientX - e.touches[0].clientX,
-          e.touches[1].clientY - e.touches[0].clientY,
-        )
+      usedTouch = true
+      if (e.touches.length === 2) {
+        const t = twoFinger(e)
+        _lastTouchDist = t.dist
+        _lastMidX = t.midX
+        _lastMidY = t.midY
       }
     }
     function onTouchMove(e: TouchEvent) {
-      if (!needsPan && e.touches.length < 2) return
+      // One finger scrolls the page as usual.
+      if (e.touches.length !== 2 || _lastTouchDist === 0) return
       e.preventDefault()
-      if (e.touches.length === 1 && isDragging) {
-        panX = _dragStartPanX + e.touches[0].clientX - _dragStartX
-        panY = _dragStartPanY + e.touches[0].clientY - _dragStartY
-        userMoved = true
-      } else if (e.touches.length === 2 && _lastTouchDist > 0) {
-        const dist = Math.hypot(
-          e.touches[1].clientX - e.touches[0].clientX,
-          e.touches[1].clientY - e.touches[0].clientY,
-        )
-        const rect = node.getBoundingClientRect()
-        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2
-        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2
-        applyZoom(zoom * (dist / _lastTouchDist), midX - rect.left, midY - rect.top)
-        _lastTouchDist = dist
-      }
+      const t = twoFinger(e)
+      const rect = node.getBoundingClientRect()
+      // Pan by the midpoint's movement, then zoom about the new midpoint.
+      panX += t.midX - _lastMidX
+      panY += t.midY - _lastMidY
+      applyZoom(zoom * (t.dist / _lastTouchDist), t.midX - rect.left, t.midY - rect.top)
+      _lastTouchDist = t.dist
+      _lastMidX = t.midX
+      _lastMidY = t.midY
     }
     function onTouchEnd(e: TouchEvent) {
       if (e.touches.length < 2) _lastTouchDist = 0
-      if (e.touches.length === 0) isDragging = false
     }
     node.addEventListener('wheel', onWheel, { passive: false })
     node.addEventListener('touchstart', onTouchStart, { passive: true })
     node.addEventListener('touchmove', onTouchMove, { passive: false })
     node.addEventListener('touchend', onTouchEnd, { passive: true })
+    node.addEventListener('touchcancel', onTouchEnd, { passive: true })
     return {
       destroy() {
         node.removeEventListener('wheel', onWheel)
         node.removeEventListener('touchstart', onTouchStart)
         node.removeEventListener('touchmove', onTouchMove)
         node.removeEventListener('touchend', onTouchEnd)
+        node.removeEventListener('touchcancel', onTouchEnd)
+        clearTimeout(_nudgeTimer)
       },
     }
   }
+
+  $: zoomKey = isMac ? '⌘' : 'Ctrl'
+  $: hint = !signals
+    ? 'Loading signal data…'
+    : usedTouch
+      ? 'Tap a card for details · two fingers to pan and zoom'
+      : `Select a card for details · drag to pan · ${zoomKey} + scroll to zoom`
 
   function formatGenerator(name?: string): string {
     return name ? cleanAgentName(name) : ''
@@ -718,12 +777,14 @@
       bind:clientHeight={containerHeight}
       use:panGestures
       class="relative flex-1 min-w-0 overflow-hidden select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset"
-      style="min-height: {canvasHeight}px; cursor: {isDragging ? 'grabbing' : 'grab'};"
+      style="min-height: {canvasHeight}px; cursor: {isDragging ? 'grabbing' : 'grab'}; touch-action: pan-x pan-y;"
       role="application"
       tabindex="0"
       aria-label="File history. Use the arrow keys to pan, plus or minus to zoom, and zero to reset the view."
       on:mousedown={onMouseDown}
       on:keydown={onKeyDown}
+      on:focusin={onFocusIn}
+      on:scroll={onCanvasScroll}
       on:dragstart|preventDefault={() => {}}
     >
       <div
@@ -743,13 +804,13 @@
 
         <!-- Hint and zoom controls share one bottom row so they never overlap. -->
         <div class="absolute inset-x-2 bottom-2 z-10 flex items-end justify-between gap-2 pointer-events-none">
-          <p class="min-w-0 truncate pl-1 text-xs text-gray-500 dark:text-gray-400">{!signals ? 'Loading signal data…' : needsPan ? 'Drag to pan · scroll to zoom' : `Drag to pan · ${isMac ? '⌘' : 'Ctrl'} + scroll to zoom`}</p>
+          <p class="min-w-0 truncate rounded-md px-1.5 py-0.5 text-xs transition-colors duration-150 motion-reduce:transition-none {nudge ? 'bg-gray-900/80 text-white dark:bg-white/90 dark:text-gray-900' : 'text-gray-500 dark:text-gray-400'}">{nudge ? `Use ${zoomKey} + scroll to zoom the tree` : hint}</p>
           <div class="pointer-events-auto flex-shrink-0 flex items-center select-none rounded-lg border border-gray-200 dark:border-gray-600 bg-white/90 dark:bg-gray-800/90 shadow-sm divide-x divide-gray-200 dark:divide-gray-600 overflow-hidden">
-            <button on:click|stopPropagation={() => stepZoom(-1)} class="zoom-btn" title="Zoom out (scroll down)" aria-label="Zoom out">−</button>
+            <button on:click|stopPropagation={() => stepZoom(-1)} class="zoom-btn" title="Zoom out ({isMac ? '⌘' : 'Ctrl'} + scroll down)" aria-label="Zoom out">−</button>
             <button on:click|stopPropagation={resetView} class="zoom-btn" title="Reset view" aria-label="Reset view">
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8v-2a2 2 0 0 1 2 -2h2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v2" /><path d="M16 20h2a2 2 0 0 0 2 -2v-2" /></svg>
             </button>
-            <button on:click|stopPropagation={() => stepZoom(1)} class="zoom-btn" title="Zoom in (scroll up)" aria-label="Zoom in">+</button>
+            <button on:click|stopPropagation={() => stepZoom(1)} class="zoom-btn" title="Zoom in ({isMac ? '⌘' : 'Ctrl'} + scroll up)" aria-label="Zoom in">+</button>
           </div>
         </div>
     </div>

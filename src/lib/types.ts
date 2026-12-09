@@ -86,6 +86,8 @@ export interface OverviewNode {
    * "untrusted".
    */
   validationStatus?: CrJsonValidationResults
+  /** The root's signer was trusted only via a test certificate the user loaded. */
+  testTrust?: boolean
   /** True for any manifest other than the file's own active manifest. */
   isIngredient?: boolean
   /**

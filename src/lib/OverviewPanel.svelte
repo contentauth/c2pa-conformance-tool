@@ -9,7 +9,7 @@
   import { evaluateReportSignals } from './summarySignals'
   import { getSignerName, cleanAgentName } from './generateSummary'
   import { isOcspNotRevokedCode, isOcspRevokedCode, VALIDATION_FAILURE_DESCRIPTIONS } from './constants'
-  import { getNodeVerdict, describeFailure } from './verdict'
+  import { getNodeVerdict, getNodeFailures, describeFailure } from './verdict'
 
   export let report: ConformanceReport
   export let file: File | null = null
@@ -24,6 +24,7 @@
   }
   onDestroy(() => {
     if (fileSrc) URL.revokeObjectURL(fileSrc)
+    clearTimeout(_panAnimTimer)
     document.removeEventListener('mousemove', onDocMouseMove)
     document.removeEventListener('mouseup', onDocMouseUp)
   })
@@ -84,7 +85,7 @@
   $: if (report) selectedId = null
   $: selected = selectedId ? findNode(tree, selectedId) : null
   $: selectedVerdict = selected ? getNodeVerdict(selected) : null
-  $: selectedFailures = selected?.validationStatus?.failure ?? []
+  $: selectedFailures = selected ? getNodeFailures(selected) : []
   $: selectedRevoked = !!selected && (selected.isRevoked === true || selected.leafOcspStatus === 'revoked' || selected.icaOcspStatus === 'revoked')
   $: selectedKicker = !selected
     ? ''
@@ -127,13 +128,39 @@
     // A second click on the selected card closes its details.
     if (selectedId === id) { closeDetails(); return }
     selectedId = id
-    // The tree stays put. From xl up the details float over it (drag or zoom
-    // to see anything underneath); below that they stack under the tree, so
-    // bring them into view.
-    if (!isWide) {
-      await tick()
-      detailEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
-    }
+    await tick()
+    // From xl up the details float over the right of the tree, so pan just
+    // enough to keep the chosen card beside them rather than under them.
+    // Below that they stack under the tree, so bring them into view.
+    if (isWide) revealBesideDetails(id)
+    else detailEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
+
+  // Gap kept between a revealed card and the edges of the visible area.
+  const REVEAL_GAP = 16
+  let animatePan = false
+  let _panAnimTimer: ReturnType<typeof setTimeout> | undefined
+
+  function revealBesideDetails(id: string) {
+    if (!canvasEl || !detailEl) return
+    const card = canvasEl.querySelector<HTMLElement>(`[data-testid="tree-node-card"][data-node-id="${id}"]`)
+    if (!card) return
+    const stage = canvasEl.getBoundingClientRect()
+    const c = card.getBoundingClientRect()
+    // offsetWidth ignores the panel's slide-in transform, so this is its
+    // resting width. The panel sits 1rem in from the right edge.
+    const visibleRight = stage.right - detailEl.offsetWidth - 16 - REVEAL_GAP
+    const visibleLeft = stage.left + REVEAL_GAP
+    let dx = 0
+    if (c.right > visibleRight) dx = visibleRight - c.right
+    // Never push the card off the left edge to clear the panel.
+    if (c.left + dx < visibleLeft) dx = visibleLeft - c.left
+    if (dx === 0) return
+    animatePan = !reduceMotion
+    panX += dx
+    userMoved = true
+    clearTimeout(_panAnimTimer)
+    _panAnimTimer = setTimeout(() => { animatePan = false }, panelMs + 20)
   }
 
   function closeDetails() {
@@ -266,6 +293,12 @@
 
   function onKeyDown(e: KeyboardEvent) {
     const PAN_STEP = 40
+    // Focus stays on the card after opening its details, so Escape has to
+    // work from the tree, not just from inside the panel.
+    if (e.key === 'Escape') {
+      if (selectedId) { closeDetails(); e.preventDefault() }
+      return
+    }
     if (e.key === 'ArrowLeft') panX += PAN_STEP
     else if (e.key === 'ArrowRight') panX -= PAN_STEP
     else if (e.key === 'ArrowUp') panY += PAN_STEP
@@ -696,7 +729,7 @@
       <div
         bind:this={contentEl}
         use:observeSize
-        style="position: absolute; top: 0; left: 0; transform: translate({panX}px, {panY}px) scale({zoom}); transform-origin: 0 0;"
+        style="position: absolute; top: 0; left: 0; transform: translate({panX}px, {panY}px) scale({zoom}); transform-origin: 0 0;{animatePan ? ` transition: transform ${panelMs}ms ease-out;` : ''}"
       >
         <TreeNode
           node={tree}
@@ -730,7 +763,7 @@
       <section
         bind:this={detailEl}
         transition:fly={{ x: isWide ? 24 : 0, y: isWide ? 0 : 8, duration: panelMs }}
-        on:keydown={(e) => { if (e.key === 'Escape') closeDetails() }}
+        on:keydown={(e) => { if (e.key === 'Escape') { closeDetails(); e.stopPropagation() } }}
         class="m-4 xl:m-0 xl:absolute xl:top-4 xl:right-4 xl:w-[340px] xl:max-h-[calc(100%-4.5rem)] xl:overflow-y-auto z-20 bg-white dark:bg-gray-800 rounded-xl border border-blue-200 dark:border-blue-800 border-t-4 border-t-blue-500 dark:border-t-blue-400 scroll-mt-24 shadow-sm xl:shadow-lg"
         aria-label="Details for {selected.title || selected.signer || 'selected item'}"
         aria-live="polite"

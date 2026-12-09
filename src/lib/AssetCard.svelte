@@ -11,6 +11,10 @@
   export let verdict: ReportVerdict
   /** Signals for the active manifest; null while loading or unavailable. */
   export let signals: ManifestSignalsResult | null = null
+  /** Briefly outlines the card, e.g. when the tree's root card points here. */
+  export let highlighted = false
+
+  let showRevocationHelp = false
 
   const BROWSER_PREVIEWABLE_IMAGES = new Set([
     'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
@@ -94,7 +98,12 @@
   }[verdict.revocation]
 </script>
 
-<aside class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5 shadow-sm self-start lg:sticky lg:top-24" aria-label="File details">
+<aside
+  id="file-card"
+  tabindex="-1"
+  class="bg-white dark:bg-gray-800 border rounded-2xl p-5 shadow-sm self-start lg:sticky lg:top-24 scroll-mt-24 focus:outline-none transition-[box-shadow,border-color] duration-300 motion-reduce:transition-none {highlighted ? 'border-blue-500 ring-2 ring-blue-500/40' : 'border-gray-200 dark:border-gray-700'}"
+  aria-label="File details"
+>
   <!-- Preview -->
   <div class="rounded-xl overflow-hidden bg-gray-50 dark:bg-gray-900 flex items-center justify-center min-h-[180px]">
     {#if mediaType === 'image' && mediaUrl}
@@ -126,8 +135,8 @@
   </div>
 
   {#if file}
-    <div class="mt-4 text-center">
-      <p class="font-semibold text-gray-900 dark:text-white truncate" title={file.name}>{file.name}</p>
+    <!-- The file name is already the page heading; just the facts here. -->
+    <div class="mt-3 text-center">
       <p class="text-sm text-gray-500 dark:text-gray-400">
         {[sizeLabel, dimensions, formatLabel].filter(Boolean).join(' · ')}
       </p>
@@ -168,12 +177,26 @@
         {/if}
       </dd>
     </div>
-    <div class="fact">
-      <dt>
-        Revocation
-        <span class="info-link cursor-help" title="Whether the certificate authority confirmed, via a live OCSP check, that the signing certificate has not been revoked." aria-hidden="true">ⓘ</span>
-      </dt>
-      <dd class:good={revocation.tone === 'good'} class:bad={revocation.tone === 'bad'} class:muted={revocation.tone === 'muted'}>{revocation.text}</dd>
+    <div class="py-2.5">
+      <div class="fact !p-0">
+        <dt>
+          Revocation
+          <button
+            type="button"
+            class="info-link rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            aria-expanded={showRevocationHelp}
+            aria-controls="revocation-help"
+            aria-label="What does revocation mean?"
+            on:click={() => showRevocationHelp = !showRevocationHelp}
+          >ⓘ</button>
+        </dt>
+        <dd class:good={revocation.tone === 'good'} class:bad={revocation.tone === 'bad'} class:muted={revocation.tone === 'muted'}>{revocation.text}</dd>
+      </div>
+      {#if showRevocationHelp}
+        <p id="revocation-help" class="mt-1.5 text-xs text-gray-600 dark:text-gray-400">
+          Whether the certificate authority confirmed, with a live OCSP check, that the signing certificate hasn’t been revoked.
+        </p>
+      {/if}
     </div>
     {#if sig?.alg}
       <div class="fact"><dt>Algorithm</dt><dd class="font-mono">{sig.alg}</dd></div>

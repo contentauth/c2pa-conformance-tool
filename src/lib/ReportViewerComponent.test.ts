@@ -826,4 +826,33 @@ describe('ReportViewer Component', () => {
       _resetSignalsCacheForTests()
     }
   })
+
+  it('follows the ARIA tabs pattern with arrow-key navigation', async () => {
+    const r = { manifests: [{ label: 'a', assertions: {}, validationResults: { success: [{ code: 'signingCredential.trusted' }], failure: [] } }] } as unknown as ConformanceReport
+    const { getAllByRole, getByRole } = render(ReportViewer, { report: r })
+    const tabs = getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(['Overview', 'Technical report', 'crJSON', 'Rubrics'])
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    expect(tabs[1].getAttribute('tabindex')).toBe('-1')
+    await fireEvent.keyDown(tabs[0], { key: 'ArrowRight' })
+    expect(getAllByRole('tab')[1].getAttribute('aria-selected')).toBe('true')
+    await fireEvent.keyDown(getAllByRole('tab')[1], { key: 'End' })
+    expect(getAllByRole('tab')[3].getAttribute('aria-selected')).toBe('true')
+    expect(getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('report-tab-rubrics')
+  })
+
+  it('links a failed verdict to the full issue list in the technical report', async () => {
+    Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
+    const r = {
+      manifests: [{
+        label: 'a', assertions: {},
+        validationResults: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }, { code: 'claimSignature.mismatch' }] },
+      }],
+    } as unknown as ConformanceReport
+    const { getByText, container } = render(ReportViewer, { report: r })
+    await fireEvent.click(getByText(/See all 2 issues/))
+    await new Promise(res => setTimeout(res, 0))
+    expect(container.querySelector('#validation-status')).toBeTruthy()
+    expect(document.activeElement?.id).toBe('validation-status')
+  })
 })

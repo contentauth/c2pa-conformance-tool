@@ -98,7 +98,7 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
         ? 'Trusted via test certificate'
         : 'Trusted'
     const listName = trustSource === 'itl'
-      ? 'the Interim Trust List, which holds certificates from signers still going through C2PA certification'
+      ? 'the Interim Trust List (ITL), the legacy list that predates the official C2PA Trust List'
       : trustSource === 'test'
         ? 'a test certificate you loaded (not an official trust list)'
         : 'the C2PA Trust List'

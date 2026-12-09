@@ -149,7 +149,8 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
 
 // ── Per-node verdicts for the provenance tree ─────────────────────────
 
-export type NodeVerdictLevel = VerdictLevel | 'valid' | 'none' | 'unknown'
+/** 'test': trusted only because of a test certificate the user loaded. */
+export type NodeVerdictLevel = VerdictLevel | 'test' | 'valid' | 'none' | 'unknown'
 
 export interface NodeVerdict {
   level: NodeVerdictLevel
@@ -241,6 +242,13 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
     }
   }
   if (success.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED)) {
+    if (node.testTrust) {
+      return {
+        level: 'test',
+        label: 'Trusted via test cert',
+        sentence: 'The signature is intact and the signer was verified against a test certificate you loaded, not an official trust list.',
+      }
+    }
     return {
       level: 'trusted',
       label: 'Trusted',
@@ -270,6 +278,14 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
   }
 }
 
+/**
+ * The pill style for the report header. Trust that rests on a test
+ * certificate gets its own colour so it never looks like real trust.
+ */
+export function reportPillLevel(v: ReportVerdict): NodeVerdictLevel {
+  return v.level === 'trusted' && v.trustSource === 'test' ? 'test' : v.level
+}
+
 /** Tailwind classes for a status pill, shared by the header, file card and tree. */
 export function pillClasses(level: NodeVerdictLevel): string {
   switch (level) {
@@ -278,6 +294,8 @@ export function pillClasses(level: NodeVerdictLevel): string {
     case 'invalid':
     case 'revoked':
       return 'bg-red-50 text-red-800 ring-red-600/20 dark:bg-red-900/30 dark:text-red-300 dark:ring-red-400/30'
+    case 'test':
+      return 'bg-violet-50 text-violet-800 ring-violet-600/20 dark:bg-violet-900/30 dark:text-violet-300 dark:ring-violet-400/30'
     case 'untrusted':
       return 'bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300 dark:ring-amber-400/30'
     default:
@@ -290,6 +308,7 @@ export function dotClasses(level: NodeVerdictLevel): string {
     case 'trusted': return 'bg-green-600'
     case 'invalid':
     case 'revoked': return 'bg-red-600'
+    case 'test': return 'bg-violet-600'
     case 'untrusted': return 'bg-amber-500'
     case 'valid': return 'bg-gray-500'
     default: return 'bg-gray-400'

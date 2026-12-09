@@ -6,7 +6,7 @@
   import JsonViewer from './JsonViewer.svelte'
   import AssetCard from './AssetCard.svelte'
   import StatusPill from './StatusPill.svelte'
-  import { getReportVerdict, ITL_INFO_URL } from './verdict'
+  import { getReportVerdict, reportPillLevel, ITL_INFO_URL } from './verdict'
 import type {
     ConformanceReport,
     ValidationStatusItem,
@@ -544,7 +544,7 @@ import type {
           <h2 class="text-xl font-semibold text-gray-900 dark:text-white truncate max-w-full" title={file?.name}>
             {file?.name ?? 'Validation result'}
           </h2>
-          <StatusPill level={verdict.level} label={verdict.label} size="md" />
+          <StatusPill level={reportPillLevel(verdict)} label={verdict.label} size="md" />
           {#if verdict.trustSource === 'itl'}
             <a
               href={ITL_INFO_URL}
@@ -556,11 +556,11 @@ import type {
           {/if}
         </div>
         <p class="mt-2 text-sm text-gray-700 dark:text-gray-300" aria-live="polite">{verdict.sentence}</p>
-        {#if usedTestCertificates || fetchedRemoteManifest}
+        {#if (usedTestCertificates && verdict.trustSource !== 'test') || fetchedRemoteManifest}
           <div class="mt-3 flex flex-wrap gap-2">
-            {#if usedTestCertificates}
+            {#if usedTestCertificates && verdict.trustSource !== 'test'}
               <span
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-900/30 dark:text-amber-300"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-600/20 dark:bg-violet-900/30 dark:text-violet-300"
                 title="This validation used custom test certificates. Results may differ from production validation using only the official C2PA trust list."
               >Test certificates loaded</span>
             {/if}

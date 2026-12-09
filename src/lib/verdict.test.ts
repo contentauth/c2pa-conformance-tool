@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getReportVerdict, getNodeVerdict, getNodeFailures } from './verdict'
+import { getReportVerdict, getNodeVerdict, getNodeFailures, reportPillLevel } from './verdict'
 import type { ConformanceReport, OverviewNode } from './types'
 
 function report(validationResults: unknown, extra: Record<string, unknown> = {}): ConformanceReport {
@@ -187,5 +187,23 @@ describe('getNodeVerdict', () => {
 
   it('is Unknown when no results were reported', () => {
     expect(getNodeVerdict(node({})).level).toBe('unknown')
+  })
+})
+
+describe('test-certificate trust', () => {
+  it('gives the header its own pill style, never the green trusted one', () => {
+    expect(reportPillLevel(getReportVerdict(report(TRUSTED, { usedTestCerts: true })))).toBe('test')
+    expect(reportPillLevel(getReportVerdict(report(TRUSTED)))).toBe('trusted')
+  })
+
+  it('marks the root card as trusted via a test certificate', () => {
+    const v = getNodeVerdict(node({ validationStatus: TRUSTED, testTrust: true }))
+    expect(v.level).toBe('test')
+    expect(v.sentence).toContain('not an official trust list')
+  })
+
+  it('still lets failures win over test trust', () => {
+    const v = getNodeVerdict(node({ testTrust: true, validationStatus: { success: [{ code: 'signingCredential.trusted' }], failure: [{ code: 'claimSignature.mismatch' }] } }))
+    expect(v.level).toBe('invalid')
   })
 })

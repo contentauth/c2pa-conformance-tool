@@ -161,7 +161,7 @@
     </div>
     <div class="fact">
       <dt>Trust list</dt>
-      <dd class:good={verdict.level === 'trusted'} class:muted={verdict.signerTrustSource === null}>
+      <dd class:good={verdict.level === 'trusted' && verdict.trustSource !== 'test'} class:test={verdict.signerTrustSource === 'test'} class:muted={verdict.signerTrustSource === null}>
         {trustList}
         {#if verdict.signerTrustSource === 'itl'}
           <a href={ITL_INFO_URL} target="_blank" rel="noopener noreferrer" class="info-link" title="The Interim Trust List contains certificates that are in the process of C2PA certification" aria-label="What is the Interim Trust List? (opens in a new tab)">ⓘ</a>
@@ -204,6 +204,8 @@
   :global(.dark) .fact dd { color: rgb(243 244 246); }
   .fact dd.good { color: rgb(21 128 61); }
   .fact dd.bad { color: rgb(185 28 28); }
+  .fact dd.test { color: rgb(109 40 217); }
+  :global(.dark) .fact dd.test { color: rgb(196 181 253); }
   .fact dd.muted { color: rgb(107 114 128); font-weight: 400; }
   :global(.dark) .fact dd.good { color: rgb(134 239 172); }
   :global(.dark) .fact dd.bad { color: rgb(252 165 165); }

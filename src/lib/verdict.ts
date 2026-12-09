@@ -8,6 +8,7 @@ import type { CrJsonValidationStatus } from './crjson'
 import {
   getActiveManifestValidationStatus,
   getAllValidationFailures,
+  isAssertionScopedStatus,
   isReportOcspRevoked,
   isReportOcspVerified,
 } from './crjson'
@@ -27,7 +28,15 @@ export interface ReportVerdict {
   label: string
   /** One plain-language sentence explaining the verdict. */
   sentence: string
+  /** The list the overall verdict rests on; null unless the verdict is trusted. */
   trustSource: TrustSource
+  /**
+   * The list this file's own signer was found on, whatever the overall verdict
+   * (a revoked or tampered file can still have a listed signer).
+   */
+  signerTrustSource: TrustSource
+  /** Ingredients whose signer isn't on a trust list (doesn't affect this file's own trust). */
+  untrustedIngredients: number
   revocation: RevocationState
   /** Trust-relevant failures across the whole manifest store. */
   failures: CrJsonValidationStatus[]
@@ -44,6 +53,18 @@ function onlyUntrustedSigner(failures: CrJsonValidationStatus[]): boolean {
   return failures.length > 0 && failures.every(f => f.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED)
 }
 
+/** Ingredient manifests whose own signer was reported as not on a trust list. */
+function countUntrustedIngredients(report: ConformanceReport): number {
+  const activeLabel = (report.active_manifest ?? report.activeManifest) as string | undefined
+  const manifests = report.manifests ?? []
+  const activeIdx = Math.max(0, activeLabel ? manifests.findIndex(m => m.label === activeLabel) : 0)
+  return manifests.filter((m, i) => {
+    if (i === activeIdx) return false
+    const failure = (m.validationResults as { failure?: CrJsonValidationStatus[] } | undefined)?.failure ?? []
+    return failure.some(f => f.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED && !isAssertionScopedStatus(f))
+  }).length
+}
+
 export function getReportVerdict(report: ConformanceReport): ReportVerdict {
   const active = getActiveManifestValidationStatus(report)
   const failures = getAllValidationFailures(report)
@@ -56,11 +77,23 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
   else if (ocspGood && icas.length > 0 && icas.every(ica => ica.status === 'good')) revocation = 'full-chain'
   else if (ocspGood) revocation = 'good'
 
+  const UNTRUSTED = VALIDATION_STATUS.SIGNING_CREDENTIAL_UNTRUSTED
   const hasTrustedCode = active?.success?.some(s => s.code === VALIDATION_STATUS.SIGNING_CREDENTIAL_TRUSTED) ?? false
-  const trusted = hasTrustedCode && failures.length === 0 && !revoked
+  // An untrusted signer only counts against this file when it is this file's
+  // own signer. An ingredient signed by someone off-list is reported
+  // alongside, not as the file's verdict.
+  const activeUntrusted = active?.failure?.some(f => f.code === UNTRUSTED) ?? false
+  const nonTrustFailures = failures.filter(f => f.code !== UNTRUSTED)
+  const listSource: TrustSource = report.usedITL === true ? 'itl' : report.usedTestCerts === true ? 'test' : 'c2pa'
+  const signerTrustSource: TrustSource = hasTrustedCode && !activeUntrusted ? listSource : null
+  const untrustedIngredients = activeUntrusted || !failures.some(f => f.code === UNTRUSTED)
+    ? 0
+    : Math.max(1, countUntrustedIngredients(report))
+  const trusted = hasTrustedCode && !activeUntrusted && nonTrustFailures.length === 0 && !revoked
+  const base = { signerTrustSource, untrustedIngredients, revocation, failures }
 
   if (trusted) {
-    const trustSource: TrustSource = report.usedITL === true ? 'itl' : report.usedTestCerts === true ? 'test' : 'c2pa'
+    const trustSource = listSource
     const label = trustSource === 'itl'
       ? 'Trusted via ITL'
       : trustSource === 'test'
@@ -71,13 +104,15 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
       : trustSource === 'test'
         ? 'a test certificate you loaded (not an official trust list)'
         : 'the C2PA Trust List'
+    const ingredientNote = untrustedIngredients > 0
+      ? ` ${untrustedIngredients === 1 ? '1 ingredient in its history is' : `${untrustedIngredients} ingredients in its history are`} signed by someone not on a trust list.`
+      : ''
     return {
+      ...base,
       level: 'trusted',
       label,
-      sentence: `The signature is intact and the signer was verified against ${listName}.`,
+      sentence: `The signature is intact and the signer was verified against ${listName}.${ingredientNote}`,
       trustSource,
-      revocation,
-      failures,
     }
   }
 
@@ -87,8 +122,7 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
       label: 'Certificate revoked',
       sentence: 'A signing certificate in this file has been revoked by its issuer, so the signature can’t be trusted.',
       trustSource: null,
-      revocation,
-      failures,
+      ...base,
     }
   }
 
@@ -100,8 +134,7 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
       label: 'Validation failed',
       sentence: `${describeFailure(first.code, first.explanation)}${more > 0 ? ` (+${more} more issue${more > 1 ? 's' : ''})` : ''}`,
       trustSource: null,
-      revocation,
-      failures,
+      ...base,
     }
   }
 
@@ -110,8 +143,7 @@ export function getReportVerdict(report: ConformanceReport): ReportVerdict {
     label: 'Not trusted',
     sentence: 'The signer isn’t on any trust list this tool checks, so who made this file can’t be confirmed.',
     trustSource: null,
-    revocation,
-    failures,
+    ...base,
   }
 }
 
@@ -160,6 +192,23 @@ function effectiveIngredientStatus(node: OverviewNode): { success: CrJsonValidat
   return { success, failure }
 }
 
+/**
+ * The success/failure codes a card's verdict is based on: for an ingredient,
+ * its recorded results with this check's deltas applied; otherwise the
+ * manifest's own results.
+ */
+function nodeStatus(node: OverviewNode): { success: CrJsonValidationStatus[]; failure: CrJsonValidationStatus[] } {
+  if (node.isStub) return { success: [], failure: [] }
+  return node.isIngredient
+    ? effectiveIngredientStatus(node)
+    : { success: node.validationStatus?.success ?? [], failure: node.validationStatus?.failure ?? [] }
+}
+
+/** The failures behind a card's verdict, for listing in its details. */
+export function getNodeFailures(node: OverviewNode): CrJsonValidationStatus[] {
+  return nodeStatus(node).failure
+}
+
 export function getNodeVerdict(node: OverviewNode): NodeVerdict {
   if (node.isStub) {
     return {
@@ -169,9 +218,7 @@ export function getNodeVerdict(node: OverviewNode): NodeVerdict {
     }
   }
   const vs = node.validationStatus
-  const { success, failure: failures } = node.isIngredient
-    ? effectiveIngredientStatus(node)
-    : { success: vs?.success ?? [], failure: vs?.failure ?? [] }
+  const { success, failure: failures } = nodeStatus(node)
   if (node.isRevoked || failures.some(f => isOcspRevokedCode(f.code))) {
     return {
       level: 'revoked',

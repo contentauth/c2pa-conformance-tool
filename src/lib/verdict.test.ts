@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getReportVerdict, getNodeVerdict } from './verdict'
+import { getReportVerdict, getNodeVerdict, getNodeFailures } from './verdict'
 import type { ConformanceReport, OverviewNode } from './types'
 
 function report(validationResults: unknown, extra: Record<string, unknown> = {}): ConformanceReport {
@@ -63,6 +63,44 @@ describe('getReportVerdict', () => {
     expect(v.label).toBe('Validation failed')
     expect(v.sentence).toContain('(+1 more issue)')
     expect(v.sentence).not.toContain('signing certificate is not trusted')
+  })
+
+  it('stays Trusted when only an ingredient signer is off-list, and says so', () => {
+    const r = {
+      manifests: [
+        { label: 'active', assertions: {}, validationResults: TRUSTED },
+        { label: 'ing', assertions: {}, validationResults: { success: [], failure: [{ code: 'signingCredential.untrusted' }] } },
+      ],
+    } as unknown as ConformanceReport
+    const v = getReportVerdict(r)
+    expect(v.level).toBe('trusted')
+    expect(v.untrustedIngredients).toBe(1)
+    expect(v.sentence).toContain('1 ingredient in its history is signed by someone not on a trust list')
+    expect(v.signerTrustSource).toBe('c2pa')
+  })
+
+  it('is Not trusted when this file\'s own signer is off-list', () => {
+    const v = getReportVerdict(report({ success: [{ code: 'signingCredential.trusted' }], failure: [{ code: 'signingCredential.untrusted' }] }))
+    expect(v.level).toBe('untrusted')
+    expect(v.untrustedIngredients).toBe(0)
+    expect(v.signerTrustSource).toBeNull()
+  })
+
+  it('still names the signer\'s trust list when the file is revoked', () => {
+    const v = getReportVerdict(report(TRUSTED, { usedITL: true, _icaOcsp: { active: { status: 'revoked' } } }))
+    expect(v.level).toBe('revoked')
+    expect(v.trustSource).toBeNull()
+    expect(v.signerTrustSource).toBe('itl')
+  })
+
+  it('still fails validation when an ingredient has an integrity failure', () => {
+    const r = {
+      manifests: [
+        { label: 'active', assertions: {}, validationResults: TRUSTED },
+        { label: 'ing', assertions: {}, validationResults: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }] } },
+      ],
+    } as unknown as ConformanceReport
+    expect(getReportVerdict(r).level).toBe('invalid')
   })
 })
 
@@ -135,6 +173,16 @@ describe('getNodeVerdict', () => {
       recordedStatus: { success: [], failure: [{ code: 'assertion.hashedURI.mismatch' }] },
     }))
     expect(v.level).toBe('untrusted')
+  })
+
+  it('lists the recorded failure behind an Invalid ingredient, not just the deltas', () => {
+    const n = node({
+      isIngredient: true,
+      validationStatus: { success: [{ code: 'ingredient.manifest.validated' }], failure: [] },
+      recordedStatus: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }] },
+    })
+    expect(getNodeVerdict(n).level).toBe('invalid')
+    expect(getNodeFailures(n).map(f => f.code)).toEqual(['assertion.dataHash.mismatch'])
   })
 
   it('is Unknown when no results were reported', () => {

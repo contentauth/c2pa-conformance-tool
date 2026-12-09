@@ -76,11 +76,13 @@
   $: edits = signals?.localTransformations.map(h => h.reportText).join(', ') ?? ''
   $: summary = generateManifestSummary(manifest, signals, ingredients, file?.type ?? '', report.usedITL === true, verdict.level === 'trusted')
 
-  $: trustList = verdict.trustSource === 'itl'
+  // The list this file's signer is on, even when something else (revocation,
+  // a broken hash) stops the file as a whole from being trusted.
+  $: trustList = verdict.signerTrustSource === 'itl'
     ? 'Interim Trust List'
-    : verdict.trustSource === 'test'
+    : verdict.signerTrustSource === 'test'
       ? 'Test certificate'
-      : verdict.trustSource === 'c2pa'
+      : verdict.signerTrustSource === 'c2pa'
         ? 'C2PA Trust List'
         : 'Not on a trust list'
 
@@ -159,9 +161,9 @@
     </div>
     <div class="fact">
       <dt>Trust list</dt>
-      <dd class:good={verdict.trustSource !== null} class:muted={verdict.trustSource === null}>
+      <dd class:good={verdict.level === 'trusted'} class:muted={verdict.signerTrustSource === null}>
         {trustList}
-        {#if verdict.trustSource === 'itl'}
+        {#if verdict.signerTrustSource === 'itl'}
           <a href={ITL_INFO_URL} target="_blank" rel="noopener noreferrer" class="info-link" title="The Interim Trust List contains certificates that are in the process of C2PA certification" aria-label="What is the Interim Trust List? (opens in a new tab)">ⓘ</a>
         {/if}
       </dd>

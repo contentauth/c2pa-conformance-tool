@@ -11,6 +11,7 @@
   import CertificateManager from './lib/CertificateManager.svelte'
   import { processFile, processSidecarWithAsset, isSidecarFile, processRemoteManifest, revalidateRemoteManifest } from './lib/c2pa'
   import { testTrustListFetch } from './lib/trustListTest'
+  import { readSourceParam, fetchSourceFile, clearSourceParam } from './lib/sourceUrl'
   import type { ConformanceReport } from './lib/types'
 
   type Page = 'main' | 'test-certificates'
@@ -48,6 +49,10 @@
   let resultsRegion: HTMLDivElement
   let errorRegion: HTMLDivElement
   let mainFileUpload: FocusableFileUpload | null = null
+  // Set while a file named by ?source=<url> is loading or shown, so the
+  // report can say where it came from. Cleared when the user picks a file.
+  let sourceUrl: string | null = null
+  let loadingFromSource = false
   // Test trust list fetching on component mount
   onMount(() => {
     console.log('=== C2PA Conformance Tool Initialized ===')
@@ -73,6 +78,11 @@
 
     const infoExpanded = sessionStorage.getItem('infoSectionExpanded')
     if (infoExpanded === 'true') infoSectionExpanded = true
+
+    // ?source=<url> loads a file from the web instead of a drag and drop,
+    // matching verify.contentauthenticity.org.
+    const source = readSourceParam(window.location.search)
+    if (source) void loadFromSource(source)
 
     const preventDefaults = (e: DragEvent) => {
       e.preventDefault()
@@ -121,8 +131,40 @@
    *   3. A single asset while a sidecar is pending → pair them.
    *   4. Anything else → fall through to single-file processing.
    */
+  async function loadFromSource(source: { url: string } | { error: string }) {
+    currentPage = 'main'
+    report = null
+    noManifest = false
+    if ('error' in source) {
+      error = source.error
+      return
+    }
+    sourceUrl = source.url
+    error = null
+    processing = true
+    processingStatus = `Downloading from ${new URL(source.url).host}…`
+    try {
+      const file = await fetchSourceFile(source.url)
+      loadingFromSource = true
+      await handleFilesDropped([file])
+    } catch (err) {
+      processing = false
+      processingStatus = 'Processing file...'
+      sourceUrl = null
+      error = err instanceof Error ? err.message : String(err)
+    } finally {
+      loadingFromSource = false
+    }
+  }
+
   async function handleFilesDropped(files: File[]) {
     if (files.length === 0) return
+    // A file the user picked replaces one loaded from ?source=, so drop the
+    // parameter: the address bar should never name a different file.
+    if (!loadingFromSource && sourceUrl) {
+      sourceUrl = null
+      clearSourceParam()
+    }
 
     // Case 1: Exactly one sidecar + one asset dropped together → pair them.
     if (files.length >= 2) {
@@ -808,6 +850,7 @@
           <ReportViewer
             {report}
             {usedTestCertificates}
+            {sourceUrl}
             file={selectedFile}
           />
         </div>

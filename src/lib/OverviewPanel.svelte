@@ -70,16 +70,6 @@
   export let genAi: GenAiFinding[] = []
   $: genAi = collectGenAi(tree)
 
-  /** Select a card from outside the tree (e.g. a link in the file card). */
-  export async function selectNode(id: string) {
-    if (id === '0') return
-    if (selectedId !== id) await select(id)
-    // Below xl, select() already scrolls the stacked details into view. From
-    // xl up, bring the tree (with its floating details) into view instead.
-    if (isWide) canvasEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
-    canvasEl?.querySelector<HTMLElement>(`[data-testid="tree-node-card"][data-node-id="${id}"]`)?.focus({ preventScroll: true })
-  }
-
   function countDescendants(n: OverviewNode | null): number {
     return n ? n.children.reduce((sum, c) => sum + 1 + countDescendants(c), 0) : 0
   }

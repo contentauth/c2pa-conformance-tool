@@ -121,7 +121,6 @@ import type {
   // GenAI signals gathered across the whole tree by the Overview panel and
   // shown on the file card, so AI use in an ingredient reaches the file itself.
   let genAi: GenAiFinding[] = []
-  let overviewPanel: OverviewPanel | undefined
 
   // The tree's root card points at the file card rather than repeating it.
   let fileCardHighlighted = false
@@ -694,8 +693,8 @@ import type {
   <div role="tabpanel" id="report-tabpanel" aria-labelledby="report-tab-{activeTab}">
   {#if activeTab === 'summary'}
     <div class="grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] gap-6 items-stretch">
-      <AssetCard {report} {file} {verdict} signals={activeManifestSignals} highlighted={fileCardHighlighted} {genAi} on:selectnode={(e) => overviewPanel?.selectNode(e.detail)} />
-      <OverviewPanel bind:this={overviewPanel} bind:genAi {report} {file} on:opentechnical={(e) => openTechnical(e.detail)} on:selectroot={revealFileCard} />
+      <AssetCard {report} {file} {verdict} signals={activeManifestSignals} highlighted={fileCardHighlighted} {genAi} />
+      <OverviewPanel bind:genAi {report} {file} on:opentechnical={(e) => openTechnical(e.detail)} on:selectroot={revealFileCard} />
     </div>
   {:else if activeTab === 'crjson'}
     <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm">

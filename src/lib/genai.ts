@@ -35,6 +35,8 @@ export interface GenAiFinding {
   reportText: string
   /** Where in the tree it was found, this file first. */
   sources: GenAiSource[]
+  /** Every manifest carrying it failed validation, so none can vouch for it. */
+  unverified: boolean
 }
 
 /**
@@ -52,7 +54,7 @@ export function collectGenAi(root: OverviewNode | null): GenAiFinding[] {
       const id = n.id ?? ''
       let f = byTrait.get(trait)
       if (!f) {
-        f = { trait, reportText: texts[i] ?? trait, sources: [] }
+        f = { trait, reportText: texts[i] ?? trait, sources: [], unverified: false }
         byTrait.set(trait, f)
       }
       if (!f.sources.some(s => s.id === id)) {
@@ -69,6 +71,7 @@ export function collectGenAi(root: OverviewNode | null): GenAiFinding[] {
   }
   walk(root)
   const findings = [...byTrait.values()]
+  for (const f of findings) f.unverified = f.sources.every(s => s.unverified)
   const onThisFile = (f: GenAiFinding) => (f.sources[0]?.isThisFile ? 0 : 1)
   return findings.sort((a, b) => onThisFile(a) - onThisFile(b))
 }

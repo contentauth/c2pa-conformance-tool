@@ -10,6 +10,7 @@
   import { getSignerName, cleanAgentName } from './generateSummary'
   import { isOcspNotRevokedCode, isOcspRevokedCode, VALIDATION_FAILURE_DESCRIPTIONS } from './constants'
   import { getNodeVerdict, getNodeFailures, describeFailure } from './verdict'
+  import { collectGenAi, type GenAiFinding } from './genai'
 
   export let report: ConformanceReport
   export let file: File | null = null
@@ -63,6 +64,20 @@
     // the root only; ingredients don't record which list trusted them.
     root.testTrust = r.usedTestCerts === true
     return root
+  }
+
+  /** GenAI signals anywhere in the tree; read by the file card via bind:. */
+  export let genAi: GenAiFinding[] = []
+  $: genAi = collectGenAi(tree)
+
+  /** Select a card from outside the tree (e.g. a link in the file card). */
+  export async function selectNode(id: string) {
+    if (id === '0') return
+    if (selectedId !== id) await select(id)
+    // Below xl, select() already scrolls the stacked details into view. From
+    // xl up, bring the tree (with its floating details) into view instead.
+    if (isWide) canvasEl?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+    canvasEl?.querySelector<HTMLElement>(`[data-testid="tree-node-card"][data-node-id="${id}"]`)?.focus({ preventScroll: true })
   }
 
   function countDescendants(n: OverviewNode | null): number {
@@ -634,6 +649,7 @@
       ingredientCount: 0,
       inceptions: pseudoSig?.localInceptions.map(h => h.reportText) ?? [],
       transformations: pseudoSig?.localTransformations.map(h => h.reportText) ?? [],
+      signalTraits: pseudoSig ? [...pseudoSig.localInceptions, ...pseudoSig.localTransformations].map(h => h.trait) : [],
       relationship: edge.relationship,
       isStub: true,
       children: [],
@@ -737,6 +753,7 @@
       ingredientCount: children.length,
       inceptions: sigData?.localInceptions.map(h => h.reportText) ?? [],
       transformations: sigData?.localTransformations.map(h => h.reportText) ?? [],
+      signalTraits: sigData ? [...sigData.localInceptions, ...sigData.localTransformations].map(h => h.trait) : [],
       relationship: undefined,
       isStub: false,
       children,

@@ -55,7 +55,12 @@ export interface ValidationStatusItem {
 
 /** Node in the overview provenance tree */
 export interface OverviewNode {
+  /** Stable path id within the tree ("0", "0.1", …); used for selection. */
+  id?: string
   manifestIdx: number
+  /** Display title: the file name for the root, the ingredient title otherwise. */
+  title?: string
+  issuer?: string
   claimGenerator?: string
   signer?: string
   mimeType?: string | null
@@ -64,6 +69,8 @@ export interface OverviewNode {
   ingredientCount: number
   inceptions: string[]
   transformations: string[]
+  /** Rubric trait ids for inceptions then transformations, index-aligned with their texts. */
+  signalTraits?: string[]
   relationship?: string
   isStub?: boolean
   children: OverviewNode[]
@@ -74,7 +81,23 @@ export interface OverviewNode {
   icaName?: string
   leafOcspStatus?: string
   icaOcspStatus?: string
+  /**
+   * For a credentialed ingredient: the codes found when this check re-validated
+   * it, which c2pa-rs reports only as *deltas* from the recorded results. An
+   * empty or trust-free delta means "agrees with what was recorded", not
+   * "untrusted".
+   */
   validationStatus?: CrJsonValidationResults
+  /** The root's signer was trusted only via a test certificate the user loaded. */
+  testTrust?: boolean
+  /** True for any manifest other than the file's own active manifest. */
+  isIngredient?: boolean
+  /**
+   * The validation results the parent's ingredient assertion recorded when
+   * this ingredient was added (validationResults.activeManifest in v3, or the
+   * older validationStatus list).
+   */
+  recordedStatus?: CrJsonValidationResults
 }
 
 /** Node in the ingredient provenance tree */

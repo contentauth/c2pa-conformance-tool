@@ -38,9 +38,10 @@ const INCEPTION = {
 } as const
 
 const TRANSFORMATION = {
-  EDITORIAL_AI: 'transformation:signal_editorialAI',
-  EDITORIAL_NON_AI: 'transformation:signal_editorialNonAI',
-  EDITORIAL_POSSIBLY_GENAI: 'transformation:signal_editorialPossiblyGenAI',
+  // Renamed from editorial* to perceptible* in the upstream rubric sync (#77).
+  EDITORIAL_AI: 'transformation:signal_perceptibleGenAI',
+  EDITORIAL_NON_AI: 'transformation:signal_perceptibleNonGenAI',
+  EDITORIAL_POSSIBLY_GENAI: 'transformation:signal_perceptiblePossiblyGenAI',
   NON_EDITORIAL: 'transformation:signal_nonEditorial',
 } as const
 

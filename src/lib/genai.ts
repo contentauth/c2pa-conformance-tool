@@ -4,6 +4,7 @@
  * ingredient rather than on the file's own manifest.
  */
 import type { OverviewNode } from './types'
+import { getNodeVerdict } from './verdict'
 
 /** Signal traits (from the signals rubric) that indicate generative AI was or may have been used. */
 export const GENAI_TRAITS: ReadonlySet<string> = new Set([
@@ -20,6 +21,12 @@ export interface GenAiSource {
   id: string
   title: string
   isThisFile: boolean
+  /**
+   * The manifest carrying the signal failed validation or was revoked, so
+   * the signal can't be attributed to its signer. Still shown, so AI use
+   * isn't hidden, but labelled.
+   */
+  unverified: boolean
 }
 
 export interface GenAiFinding {
@@ -49,7 +56,13 @@ export function collectGenAi(root: OverviewNode | null): GenAiFinding[] {
         byTrait.set(trait, f)
       }
       if (!f.sources.some(s => s.id === id)) {
-        f.sources.push({ id, title: n.title || n.signer || 'Untitled ingredient', isThisFile: id === '0' })
+        const level = getNodeVerdict(n).level
+        f.sources.push({
+          id,
+          title: n.title || n.signer || 'Untitled ingredient',
+          isThisFile: id === '0',
+          unverified: level === 'invalid' || level === 'revoked',
+        })
       }
     })
     n.children.forEach(walk)

@@ -26,7 +26,7 @@ describe('collectGenAi', () => {
     expect(collectGenAi(tree)).toEqual([{
       trait: PERCEPTIBLE_GENAI,
       reportText: 'Contains Perceptible GenAI Transformations',
-      sources: [{ id: '0.0', title: 'edited.jpg', isThisFile: false }],
+      sources: [{ id: '0.0', title: 'edited.jpg', isThisFile: false, unverified: false }],
     }])
   })
 
@@ -48,6 +48,18 @@ describe('collectGenAi', () => {
       children: [node('0.0', { isStub: true, title: 'gen.png', inceptions: ['Contains Fully GenAI Media'], signalTraits: ['inception:signal_fullyGenAIMedia'] })],
     })
     expect(collectGenAi(tree)[0].sources[0].title).toBe('gen.png')
+  })
+
+  it('marks signals from a manifest that failed validation as unverified', () => {
+    const tree = node('0', {
+      children: [node('0.0', {
+        title: 'tampered.jpg',
+        transformations: ['Contains Perceptible GenAI Transformations'],
+        signalTraits: [PERCEPTIBLE_GENAI],
+        validationStatus: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }], informational: [] },
+      })],
+    })
+    expect(collectGenAi(tree)[0].sources[0].unverified).toBe(true)
   })
 
   it('ignores non-GenAI signals and empty trees', () => {

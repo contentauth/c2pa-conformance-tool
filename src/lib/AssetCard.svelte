@@ -174,6 +174,9 @@
                 {:else}
                   in <button type="button" class="text-blue-700 dark:text-blue-300 hover:underline font-medium" on:click={() => dispatch('selectnode', src.id)}>{src.title}</button>
                 {/if}
+                {#if src.unverified}
+                  <span class="text-red-700 dark:text-red-300" title="This manifest failed validation, so this can’t be attributed to its signer.">(unverified)</span>
+                {/if}
               {/each}
             </span>
           </li>

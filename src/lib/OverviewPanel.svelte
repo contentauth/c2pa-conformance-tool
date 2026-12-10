@@ -285,9 +285,10 @@
   function centre() {
     if (!needsPan) {
       panX = containerWidth / 2 - naturalW / 2
-      // Centre vertically when the stage is taller than the tree (e.g. beside
-      // a long details panel); otherwise sit just below the top edge.
-      panY = Math.max(PAD, (containerHeight - naturalH) / 2)
+      // Always start just below the top edge. The stage stretches to match
+      // the file card, so centring vertically could push a small tree below
+      // the fold.
+      panY = PAD
       zoom = 1
       return
     }
@@ -303,7 +304,7 @@
     const w = naturalW * zoom
     const h = naturalH * zoom
     panX = containerWidth / 2 - w / 2
-    panY = h + PAD * 2 <= containerHeight ? (containerHeight - h) / 2 : PAD
+    panY = PAD
   }
 
   async function resetView() {

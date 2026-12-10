@@ -1,0 +1,61 @@
+/**
+ * Generative-AI signals gathered across a file's whole provenance tree, so
+ * the file itself can say AI was involved even when the signal sits on an
+ * ingredient rather than on the file's own manifest.
+ */
+import type { OverviewNode } from './types'
+
+/** Signal traits (from the signals rubric) that indicate generative AI was or may have been used. */
+export const GENAI_TRAITS: ReadonlySet<string> = new Set([
+  'inception:signal_fullyGenAIMedia',
+  'inception:signal_partlyGenAICreation',
+  'inception:signal_compositionMayContainGenAI',
+  'inception:signal_screenCaptureMayContainGenAI',
+  'transformation:signal_perceptibleGenAI',
+  'transformation:signal_perceptiblePossiblyGenAI',
+])
+
+export interface GenAiSource {
+  /** Tree node id ("0" is this file). */
+  id: string
+  title: string
+  isThisFile: boolean
+}
+
+export interface GenAiFinding {
+  trait: string
+  /** The rubric's plain-language text, e.g. "Contains Perceptible GenAI Transformations". */
+  reportText: string
+  /** Where in the tree it was found, this file first. */
+  sources: GenAiSource[]
+}
+
+/**
+ * Walk the tree and group every GenAI signal by trait, recording which
+ * nodes carry it. Findings on this file come first, then by tree order.
+ */
+export function collectGenAi(root: OverviewNode | null): GenAiFinding[] {
+  if (!root) return []
+  const byTrait = new Map<string, GenAiFinding>()
+  const walk = (n: OverviewNode) => {
+    const traits = n.signalTraits ?? []
+    const texts = [...n.inceptions, ...n.transformations]
+    traits.forEach((trait, i) => {
+      if (!GENAI_TRAITS.has(trait)) return
+      const id = n.id ?? ''
+      let f = byTrait.get(trait)
+      if (!f) {
+        f = { trait, reportText: texts[i] ?? trait, sources: [] }
+        byTrait.set(trait, f)
+      }
+      if (!f.sources.some(s => s.id === id)) {
+        f.sources.push({ id, title: n.title || n.signer || 'Untitled ingredient', isThisFile: id === '0' })
+      }
+    })
+    n.children.forEach(walk)
+  }
+  walk(root)
+  const findings = [...byTrait.values()]
+  const onThisFile = (f: GenAiFinding) => (f.sources[0]?.isThisFile ? 0 : 1)
+  return findings.sort((a, b) => onThisFile(a) - onThisFile(b))
+}

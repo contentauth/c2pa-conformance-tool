@@ -69,6 +69,8 @@ export interface OverviewNode {
   ingredientCount: number
   inceptions: string[]
   transformations: string[]
+  /** Rubric trait ids for inceptions then transformations, index-aligned with their texts. */
+  signalTraits?: string[]
   relationship?: string
   isStub?: boolean
   children: OverviewNode[]

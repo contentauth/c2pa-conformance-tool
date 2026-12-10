@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { createEventDispatcher, onDestroy } from 'svelte'
+  import type { GenAiFinding } from './genai'
   import type { ConformanceReport } from './types'
   import type { ManifestSignalsResult } from './rubrics/types'
   import { getClaimInfo, getSignatureInfo, getIngredientsFromManifest } from './crjson'
@@ -11,6 +12,11 @@
   export let verdict: ReportVerdict
   /** Signals for the active manifest; null while loading or unavailable. */
   export let signals: ManifestSignalsResult | null = null
+  /** Generative-AI signals found anywhere in this file's provenance tree. */
+  export let genAi: GenAiFinding[] = []
+
+  const dispatch = createEventDispatcher<{ selectnode: string }>()
+
   /** Briefly outlines the card, e.g. when the tree's root card points here. */
   export let highlighted = false
 
@@ -146,6 +152,34 @@
 
   {#if summary.sentence}
     <p class="mt-4 text-sm text-gray-700 dark:text-gray-300 leading-relaxed">{summary.sentence}</p>
+  {/if}
+
+  {#if genAi.length > 0}
+    <!-- GenAI use anywhere in the history, not just on this file's own
+         manifest, so the file says so even when it came in via an ingredient. -->
+    <section class="mt-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-4 py-3" aria-labelledby="genai-heading">
+      <h4 id="genai-heading" class="flex items-center gap-1.5 text-sm font-semibold text-gray-900 dark:text-white">
+        <svg class="w-4 h-4 text-gray-500 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" /></svg>
+        Generative AI
+      </h4>
+      <ul class="mt-2 space-y-2 text-sm">
+        {#each genAi as finding (finding.trait)}
+          <li>
+            <span class="text-gray-900 dark:text-gray-100">{finding.reportText}</span>
+            <span class="block text-xs text-gray-500 dark:text-gray-400">
+              {#each finding.sources as src, i}
+                {#if i > 0}, {/if}
+                {#if src.isThisFile}
+                  in this file
+                {:else}
+                  in <button type="button" class="text-blue-700 dark:text-blue-300 hover:underline font-medium" on:click={() => dispatch('selectnode', src.id)}>{src.title}</button>
+                {/if}
+              {/each}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </section>
   {/if}
 
   <dl class="mt-4 divide-y divide-gray-100 dark:divide-gray-700 text-sm">

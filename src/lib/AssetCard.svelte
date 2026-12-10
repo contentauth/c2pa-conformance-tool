@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy } from 'svelte'
+  import { onDestroy } from 'svelte'
   import type { GenAiFinding } from './genai'
   import type { ConformanceReport } from './types'
   import type { ManifestSignalsResult } from './rubrics/types'
@@ -14,8 +14,6 @@
   export let signals: ManifestSignalsResult | null = null
   /** Generative-AI signals found anywhere in this file's provenance tree. */
   export let genAi: GenAiFinding[] = []
-
-  const dispatch = createEventDispatcher<{ selectnode: string }>()
 
   /** Briefly outlines the card, e.g. when the tree's root card points here. */
   export let highlighted = false
@@ -162,23 +160,13 @@
         <svg class="w-4 h-4 text-gray-500 dark:text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" /></svg>
         Generative AI
       </h4>
-      <ul class="mt-2 space-y-2 text-sm">
+      <ul class="mt-2 space-y-1.5 text-sm">
         {#each genAi as finding (finding.trait)}
-          <li>
-            <span class="text-gray-900 dark:text-gray-100">{finding.reportText}</span>
-            <span class="block text-xs text-gray-500 dark:text-gray-400">
-              {#each finding.sources as src, i}
-                {#if i > 0}, {/if}
-                {#if src.isThisFile}
-                  in this file
-                {:else}
-                  in <button type="button" class="text-blue-700 dark:text-blue-300 hover:underline font-medium" on:click={() => dispatch('selectnode', src.id)}>{src.title}</button>
-                {/if}
-                {#if src.unverified}
-                  <span class="text-red-700 dark:text-red-300" title="This manifest failed validation, so this can’t be attributed to its signer.">(unverified)</span>
-                {/if}
-              {/each}
-            </span>
+          <li class="text-gray-900 dark:text-gray-100">
+            {finding.reportText}
+            {#if finding.unverified}
+              <span class="text-red-700 dark:text-red-300" title="Found only on manifests that failed validation, so it can’t be attributed to a signer.">(unverified)</span>
+            {/if}
           </li>
         {/each}
       </ul>

@@ -27,6 +27,7 @@ describe('collectGenAi', () => {
       trait: PERCEPTIBLE_GENAI,
       reportText: 'Contains Perceptible GenAI Transformations',
       sources: [{ id: '0.0', title: 'edited.jpg', isThisFile: false, unverified: false }],
+      unverified: false,
     }])
   })
 
@@ -59,7 +60,18 @@ describe('collectGenAi', () => {
         validationStatus: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }], informational: [] },
       })],
     })
-    expect(collectGenAi(tree)[0].sources[0].unverified).toBe(true)
+    expect(collectGenAi(tree)[0].unverified).toBe(true)
+  })
+
+  it('treats a signal as verified when any valid manifest carries it', () => {
+    const genai = { transformations: ['Contains Perceptible GenAI Transformations'], signalTraits: [PERCEPTIBLE_GENAI] }
+    const tree = node('0', {
+      children: [
+        node('0.0', { ...genai, validationStatus: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }], informational: [] } }),
+        node('0.1', { ...genai, isIngredient: true, validationStatus: { success: [{ code: 'signingCredential.trusted' }], failure: [], informational: [] } }),
+      ],
+    })
+    expect(collectGenAi(tree)[0].unverified).toBe(false)
   })
 
   it('ignores non-GenAI signals and empty trees', () => {

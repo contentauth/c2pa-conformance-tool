@@ -889,7 +889,7 @@
             <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
               {#if selected.signer}<dt class="text-gray-500 dark:text-gray-400">Signed by</dt><dd class="text-gray-900 dark:text-gray-100">{selected.signer}</dd>{/if}
               {#if selected.date}<dt class="text-gray-500 dark:text-gray-400">Signed on</dt><dd class="text-gray-900 dark:text-gray-100">{selected.date}</dd>{/if}
-              {#if selected.claimGenerator}<dt class="text-gray-500 dark:text-gray-400">Made with</dt><dd class="text-gray-900 dark:text-gray-100">{formatGenerator(selected.claimGenerator)}</dd>{/if}
+              {#if selected.claimGenerator}<dt class="text-gray-500 dark:text-gray-400">Claim Generator</dt><dd class="text-gray-900 dark:text-gray-100">{formatGenerator(selected.claimGenerator)}</dd>{/if}
               {#if selectedRevoked}<dt class="text-gray-500 dark:text-gray-400">Revocation</dt><dd class="text-red-700 dark:text-red-300 font-medium">Revoked</dd>{/if}
             </dl>
           {/if}

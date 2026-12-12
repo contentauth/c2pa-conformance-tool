@@ -76,7 +76,7 @@
   $: signedOn = sig?.time
     ? new Date(sig.time).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : ''
-  $: madeWith = (() => {
+  $: claimGenerator = (() => {
     const g = claim?.claim_generator_info?.[0]
     if (g?.name) return `${cleanAgentName(g.name)}${g.version ? ` ${g.version}` : ''}`
     return claim?.claim_generator ? cleanAgentName(claim.claim_generator) : ''
@@ -183,8 +183,8 @@
     {#if signedOn}
       <div class="fact"><dt>Signed on</dt><dd>{signedOn}</dd></div>
     {/if}
-    {#if madeWith}
-      <div class="fact"><dt>Made with</dt><dd>{madeWith}</dd></div>
+    {#if claimGenerator}
+      <div class="fact"><dt>Claim Generator</dt><dd>{claimGenerator}</dd></div>
     {/if}
     <div class="fact">
       <dt>Origin</dt>

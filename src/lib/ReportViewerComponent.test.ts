@@ -34,8 +34,8 @@ describe('ReportViewer Component', () => {
 
     const { container, getByText } = render(ReportViewer, { report: mockReport })
 
-    // Navigate to the Report tab (default is Summary)
-    fireEvent.click(getByText('Report'))
+    // Navigate to the Technical report tab (default is Overview)
+    fireEvent.click(getByText('Technical report'))
 
     const detailsSection = container.querySelector('#validation-status')
     expect(detailsSection).toBeTruthy()
@@ -93,8 +93,8 @@ describe('ReportViewer Component', () => {
 
     const { container, getByText } = render(ReportViewer, { report: mockReport })
 
-    // Navigate to the Report tab (default is Summary)
-    fireEvent.click(getByText('Report'))
+    // Navigate to the Technical report tab (default is Overview)
+    fireEvent.click(getByText('Technical report'))
 
     const detailsSection = container.querySelector('#validation-status')
     expect(detailsSection).toBeTruthy()
@@ -170,7 +170,7 @@ describe('ReportViewer Component', () => {
     const { container } = render(ReportViewer, { report: mockReport })
 
     // Query all non-interactive provenance graph cards.
-    const nodeCards = container.querySelectorAll('div[role="group"].relative')
+    const nodeCards = container.querySelectorAll('[data-testid="tree-node-card"]')
     expect(nodeCards.length).toBe(2)
 
     // Root node (active manifest): should NOT render an image because its c2pa.thumbnail.ingredient was filtered out of claim thumbnails.
@@ -228,7 +228,7 @@ describe('ReportViewer Component', () => {
 
     const { container } = render(ReportViewer, { report: mockReport })
 
-    const nodeCards = container.querySelectorAll('div[role="group"].relative')
+    const nodeCards = container.querySelectorAll('[data-testid="tree-node-card"]')
     expect(nodeCards.length).toBe(2)
 
     // Root node (active manifest): should NOT render an image.
@@ -241,7 +241,7 @@ describe('ReportViewer Component', () => {
     expect(childImg?.getAttribute('src')).toBe('data:image/jpeg;base64,active_ingredient_thumb_b64')
   })
 
-  it('should render solid red Cr badge and Signature Not Trusted — Certificate Revoked when active cert is revoked', () => {
+  it('should show a Certificate revoked verdict and a red Revoked card when the active cert is revoked', () => {
     const mockReport: ConformanceReport = {
       manifests: [
         {
@@ -262,20 +262,16 @@ describe('ReportViewer Component', () => {
 
     const { container, getByText } = render(ReportViewer, { report: mockReport })
 
-    // Check main banner
-    expect(getByText(/Signature Not Trusted — Certificate Revoked/)).toBeTruthy()
+    // Header verdict pill
+    expect(getByText('Certificate revoked')).toBeTruthy()
 
-    // Check top-left Cr pin badge on the card
-    const badge = container.querySelector('.bg-red-600')
-    expect(badge).toBeTruthy()
-    expect(badge?.textContent).toContain('Revoked')
-
-    // Check card border is border-red-500
-    const card = container.querySelector('[data-testid="tree-node-card"].border-red-500')
+    // Root card is outlined in red and carries a Revoked pill
+    const card = container.querySelector('[data-testid="tree-node-card"].border-red-300')
     expect(card).toBeTruthy()
+    expect(card?.textContent).toContain('Revoked')
   })
 
-  it('should display OCSP Verified badge when active manifest has signingCredential.ocsp.notRevoked and is trusted', () => {
+  it('should report Not revoked when active manifest has signingCredential.ocsp.notRevoked and is trusted', () => {
     const mockReport: ConformanceReport = {
       manifests: [
         {
@@ -298,14 +294,18 @@ describe('ReportViewer Component', () => {
       ]
     } as unknown as ConformanceReport
 
-    const { container, getByText } = render(ReportViewer, { report: mockReport })
+    const { container } = render(ReportViewer, { report: mockReport })
 
-    expect(getByText('Signature Trusted')).toBeTruthy()
-    expect(getByText('OCSP Verified (Not Revoked)')).toBeTruthy()
-    expect(container.textContent).toContain('Validated against official C2PA Trust List and verified active (not revoked) via OCSP')
+    const header = container.querySelector('header')
+    expect(header?.textContent).toContain('Trusted')
+    expect(header?.textContent).toContain('verified against the C2PA Trust List')
+    // File card shows the revocation check result
+    const facts = container.querySelector('aside[aria-label="File details"]')
+    expect(facts?.textContent).toContain('C2PA Trust List')
+    expect(facts?.textContent).toMatch(/Revocation\s*ⓘ?\s*Not revoked/)
   })
 
-  it('should display OCSP Verified badge and headline when signingCredential.ocsp.notRevoked is under informational', () => {
+  it('should report Not revoked when signingCredential.ocsp.notRevoked is under informational', () => {
     const mockReport: ConformanceReport = {
       manifests: [
         {
@@ -330,11 +330,15 @@ describe('ReportViewer Component', () => {
       ]
     } as unknown as ConformanceReport
 
-    const { container, getByText } = render(ReportViewer, { report: mockReport })
+    const { container } = render(ReportViewer, { report: mockReport })
 
-    expect(getByText('Signature Trusted')).toBeTruthy()
-    expect(getByText('OCSP Verified (Not Revoked)')).toBeTruthy()
-    expect(container.textContent).toContain('Validated against official C2PA Trust List and verified active (not revoked) via OCSP')
+    const header = container.querySelector('header')
+    expect(header?.textContent).toContain('Trusted')
+    expect(header?.textContent).toContain('verified against the C2PA Trust List')
+    // File card shows the revocation check result
+    const facts = container.querySelector('aside[aria-label="File details"]')
+    expect(facts?.textContent).toContain('C2PA Trust List')
+    expect(facts?.textContent).toMatch(/Revocation\s*ⓘ?\s*Not revoked/)
   })
 
   it('should mark overall verdict untrusted if an ingredient manifest has revoked certificate', () => {
@@ -374,15 +378,15 @@ describe('ReportViewer Component', () => {
 
     const { container, getByText } = render(ReportViewer, { report: mockReport })
 
-    // Overall verdict should be untrusted due to ingredient revocation
-    expect(getByText(/Signature Not Trusted — Certificate Revoked/)).toBeTruthy()
+    // Overall verdict should be revoked due to ingredient revocation
+    expect(getByText('Certificate revoked')).toBeTruthy()
 
-    // The ingredient card should have border-red-500 and the red revoked Cr badge
-    const redCards = container.querySelectorAll('[data-testid="tree-node-card"].border-red-500')
+    // Only the ingredient card is outlined in red
+    const redCards = container.querySelectorAll('[data-testid="tree-node-card"].border-red-300')
     expect(redCards.length).toBe(1)
   })
 
-  it('should display Full-Chain OCSP Verified badge and headline when both leaf and issuing CA are good', () => {
+  it('should report full-chain revocation checks when both leaf and issuing CA are good', () => {
     const mockReport: ConformanceReport = {
       manifests: [
         {
@@ -413,25 +417,14 @@ describe('ReportViewer Component', () => {
 
     const { container, getByText, getAllByText } = render(ReportViewer, { report: mockReport })
 
-    // Check subtitle (on headline banner, visible across tabs)
-    expect(getByText(/verified active \(not revoked\) via Full-Chain OCSP/)).toBeTruthy()
-
-    // Check badge (on headline banner)
-    expect(getByText(/Full-Chain OCSP Verified/)).toBeTruthy()
-
-    // Check top-right shield overlay on thumbnail card
-    const shieldOverlay = container.querySelector('[title="All certificates in the chain passed live OCSP checks"]')
-    expect(shieldOverlay).toBeTruthy()
-    expect(shieldOverlay?.classList.contains('bg-blue-600')).toBe(true)
-
-    // Ensure "Full-Chain OCSP" text badge is NOT present below the thumbnail card
-    const badgeSpans = container.querySelectorAll('.badge')
-    for (const b of badgeSpans) {
-      expect(b.textContent?.toLowerCase()).not.toContain('full-chain ocsp')
-    }
+    // File card and selected-card details both report the full-chain check
+    const facts = container.querySelector('aside[aria-label="File details"]')
+    expect(facts?.textContent).toContain('Not revoked (full chain)')
+    // Only the file card shows it: tree details stay closed until a card is selected.
+    expect(getAllByText('Not revoked (full chain)').length).toBe(1)
 
     // Switch to Report tab to check Validation Status Details
-    fireEvent.click(getByText('Report'))
+    fireEvent.click(getByText('Technical report'))
 
     // Check Issuing CA row in Validation Status Details
     expect(getByText(/issuingCA.ocsp.notRevoked/)).toBeTruthy()
@@ -473,11 +466,11 @@ describe('ReportViewer Component', () => {
 
     const { getByText } = render(ReportViewer, { report: mockReport })
 
-    // Headline should reflect revoked status (visible across tabs)
-    expect(getByText(/Signature Not Trusted — Certificate Revoked/)).toBeTruthy()
+    // Header verdict reflects the revoked issuing CA (visible across tabs)
+    expect(getByText('Certificate revoked')).toBeTruthy()
 
     // Switch to Report tab
-    fireEvent.click(getByText('Report'))
+    fireEvent.click(getByText('Technical report'))
 
     // Issuing CA failure row in Validation Status Details
     expect(getByText(/issuingCA.ocsp.revoked/)).toBeTruthy()
@@ -713,7 +706,7 @@ describe('ReportViewer Component', () => {
         const cards = container.querySelectorAll('[data-testid="tree-node-card"]')
         expect(cards.length).toBe(5)
 
-        const labelBlocks = Array.from(cards).map(card => card.nextElementSibling as HTMLElement).filter(Boolean)
+        const labelBlocks = Array.from(cards) as HTMLElement[]
 
         const childLabel = labelBlocks.find(el => el.textContent?.includes('Camera Signer'))
         expect(childLabel).toBeTruthy()
@@ -739,13 +732,10 @@ describe('ReportViewer Component', () => {
 
         // The card's accessible name mentions overlaid signals, and only when there are any.
         const cardLabelFor = (name: string) =>
-          Array.from(cards).find(card => card.getAttribute('aria-label')?.startsWith(name))?.getAttribute('aria-label')
-        expect(cardLabelFor('GenAI Flat Ingredient')).toBe(
-          'GenAI Flat Ingredient. No Content Credentials. Contains Fully GenAI Media.'
-        )
-        expect(cardLabelFor('Uncredentialed No-DST Ingredient')).toBe(
-          'Uncredentialed No-DST Ingredient. No Content Credentials.'
-        )
+          Array.from(cards).find(card => card.getAttribute('aria-label')?.includes(name))?.getAttribute('aria-label') ?? ''
+        expect(cardLabelFor('GenAI Flat Ingredient')).toContain('No Content Credentials')
+        expect(cardLabelFor('GenAI Flat Ingredient')).toMatch(/Contains Fully GenAI Media$/)
+        expect(cardLabelFor('Uncredentialed No-DST Ingredient')).toMatch(/No Content Credentials$/)
       })
     } finally {
       global.fetch = originalFetch
@@ -825,7 +815,7 @@ describe('ReportViewer Component', () => {
         const cards = container.querySelectorAll('[data-testid="tree-node-card"]')
         expect(cards.length).toBe(2)
 
-        const labelBlocks = Array.from(cards).map(card => card.nextElementSibling as HTMLElement).filter(Boolean)
+        const labelBlocks = Array.from(cards) as HTMLElement[]
         const fallbackLabel = labelBlocks.find(el => el.textContent?.includes('Opened Fallback Ingredient'))
         expect(fallbackLabel).toBeTruthy()
         expect(fallbackLabel?.textContent).toContain('No Content Credentials')
@@ -835,5 +825,34 @@ describe('ReportViewer Component', () => {
       global.fetch = originalFetch
       _resetSignalsCacheForTests()
     }
+  })
+
+  it('follows the ARIA tabs pattern with arrow-key navigation', async () => {
+    const r = { manifests: [{ label: 'a', assertions: {}, validationResults: { success: [{ code: 'signingCredential.trusted' }], failure: [] } }] } as unknown as ConformanceReport
+    const { getAllByRole, getByRole } = render(ReportViewer, { report: r })
+    const tabs = getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(['Overview', 'Technical report', 'crJSON', 'Rubrics'])
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    expect(tabs[1].getAttribute('tabindex')).toBe('-1')
+    await fireEvent.keyDown(tabs[0], { key: 'ArrowRight' })
+    expect(getAllByRole('tab')[1].getAttribute('aria-selected')).toBe('true')
+    await fireEvent.keyDown(getAllByRole('tab')[1], { key: 'End' })
+    expect(getAllByRole('tab')[3].getAttribute('aria-selected')).toBe('true')
+    expect(getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('report-tab-rubrics')
+  })
+
+  it('links a failed verdict to the full issue list in the technical report', async () => {
+    Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
+    const r = {
+      manifests: [{
+        label: 'a', assertions: {},
+        validationResults: { success: [], failure: [{ code: 'assertion.dataHash.mismatch' }, { code: 'claimSignature.mismatch' }] },
+      }],
+    } as unknown as ConformanceReport
+    const { getByText, container } = render(ReportViewer, { report: r })
+    await fireEvent.click(getByText(/See all 2 issues/))
+    await new Promise(res => setTimeout(res, 0))
+    expect(container.querySelector('#validation-status')).toBeTruthy()
+    expect(document.activeElement?.id).toBe('validation-status')
   })
 })

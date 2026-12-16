@@ -168,8 +168,8 @@ describe('generateManifestSummary · modification phrases', () => {
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
       transformations: [
-        'transformation:signal_editorialAI',
-        'transformation:signal_editorialNonAI',
+        'transformation:signal_perceptibleGenAI',
+        'transformation:signal_perceptibleNonGenAI',
       ],
     })
     const r = generateManifestSummary(m, s, [], 'image/jpeg', false, true)
@@ -180,7 +180,7 @@ describe('generateManifestSummary · modification phrases', () => {
   it('editorial possibly-GenAI also surfaces as "modified using generative AI"', () => {
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
-      transformations: ['transformation:signal_editorialPossiblyGenAI'],
+      transformations: ['transformation:signal_perceptiblePossiblyGenAI'],
     })
     const r = generateManifestSummary(manifest(), s, [], 'image/jpeg', false, true)
     expect(r.sentence).toContain('modified using generative AI')
@@ -199,7 +199,7 @@ describe('generateManifestSummary · modification phrases', () => {
     })
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
-      transformations: ['transformation:signal_editorialNonAI'],
+      transformations: ['transformation:signal_perceptibleNonGenAI'],
     })
     const r = generateManifestSummary(m, s, [], 'image/jpeg', false, true)
     expect(r.sentence).toContain('edited in Photoshop and Lightroom')
@@ -208,7 +208,7 @@ describe('generateManifestSummary · modification phrases', () => {
   it('editorial non-AI without tool names → bare "edited"', () => {
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
-      transformations: ['transformation:signal_editorialNonAI'],
+      transformations: ['transformation:signal_perceptibleNonGenAI'],
     })
     const r = generateManifestSummary(manifest(), s, [], 'image/jpeg', false, true)
     expect(r.sentence).toContain('edited')
@@ -281,7 +281,7 @@ describe('generateManifestSummary · grammar', () => {
     const m = withCamera(manifest(), 'Pixel', '')
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
-      transformations: ['transformation:signal_editorialAI'],
+      transformations: ['transformation:signal_perceptibleGenAI'],
     })
     const r = generateManifestSummary(m, s, [], 'image/jpeg', false, true)
     expect(r.sentence).toBe('This is a photo taken with a Pixel camera, modified using generative AI.')
@@ -292,7 +292,7 @@ describe('generateManifestSummary · grammar', () => {
     const s = signals({
       inceptions: ['inception:signal_capturedMedia'],
       transformations: [
-        'transformation:signal_editorialNonAI',
+        'transformation:signal_perceptibleNonGenAI',
         'transformation:signal_nonEditorial',
       ],
     })

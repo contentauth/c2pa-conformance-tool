@@ -37,6 +37,9 @@ import type {
   export let report: ConformanceReport
   export let usedTestCertificates = false
   export let file: File | null = null
+  /** The URL the file was downloaded from via ?source=, if any. */
+  export let sourceUrl: string | null = null
+  $: sourceHost = (() => { try { return sourceUrl ? new URL(sourceUrl).host : '' } catch { return '' } })()
 
   const dispatch = createEventDispatcher<{
     newfile: void
@@ -613,13 +616,22 @@ import type {
             </button>
           {/if}
         </p>
-        {#if (usedTestCertificates && verdict.trustSource !== 'test') || fetchedRemoteManifest}
+        {#if (usedTestCertificates && verdict.trustSource !== 'test') || fetchedRemoteManifest || sourceHost}
           <div class="mt-3 flex flex-wrap gap-2">
             {#if usedTestCertificates && verdict.trustSource !== 'test'}
               <span
                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-600/20 dark:bg-violet-900/30 dark:text-violet-300"
                 title="This validation used custom test certificates. Results may differ from production validation using only the official C2PA trust list."
               >Test certificates loaded</span>
+            {/if}
+            {#if sourceHost}
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 ring-1 ring-inset ring-gray-500/20 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
+                title="Downloaded from {sourceUrl}"
+              >Loaded from <span class="font-mono">{sourceHost}</span></a>
             {/if}
             {#if fetchedRemoteManifest}
               <span

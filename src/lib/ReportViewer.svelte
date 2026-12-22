@@ -709,8 +709,8 @@ import type {
       <OverviewPanel bind:genAi {report} {file} on:opentechnical={(e) => openTechnical(e.detail)} on:selectroot={revealFileCard} />
     </div>
   {:else if activeTab === 'crjson'}
-    <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm">
-      <div class="flex items-center justify-between gap-4 mb-6">
+    <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
         <div class="flex items-center gap-4">
           <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
             <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 8l-4 4l4 4" /><path d="M17 8l4 4l-4 4" /><path d="M14 4l-4 16" /></svg>
@@ -736,7 +736,7 @@ import type {
           </button>
         </div>
       </div>
-      <pre class="hljs bg-gray-900 dark:bg-black border-2 border-gray-700 dark:border-gray-600 rounded-2xl p-6 overflow-x-auto text-sm leading-relaxed shadow-inner"><code class="language-json"><JsonViewer value={report} /></code></pre>
+      <pre class="hljs bg-gray-900 dark:bg-black border-2 border-gray-700 dark:border-gray-600 rounded-2xl p-4 sm:p-6 overflow-x-auto text-sm leading-relaxed shadow-inner"><code class="language-json"><JsonViewer value={report} /></code></pre>
     </div>
   {:else if activeTab === 'rubrics'}
     <div class="w-full">
@@ -745,7 +745,7 @@ import type {
   {:else}
     <!-- Media Preview and Validation Status -->
     <div class="mb-8" id="media-preview">
-      <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm">
+      <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm">
         <div class="flex items-center gap-4 mb-6">
           <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
             {#if mediaType === 'sidecar'}
@@ -875,7 +875,7 @@ import type {
     <div class="space-y-8">
       {#if activeManifest}
         <!-- Validation Status Details Section -->
-        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm scroll-mt-24 focus:outline-none" id="validation-status" tabindex="-1">
+        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm scroll-mt-24 focus:outline-none" id="validation-status" tabindex="-1">
           <div class="flex items-center gap-4 mb-6">
             <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
               <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" /></svg>
@@ -888,7 +888,7 @@ import type {
                 <div
                   id="validation-manifest-{group.index}"
                   tabindex="-1"
-                  class="manifest-group-card border rounded-2xl p-6 bg-gray-50/30 dark:bg-gray-900/10 shadow-sm scroll-mt-24 focus:outline-none transition-[box-shadow,border-color] duration-300 motion-reduce:transition-none {highlightedManifest === group.index ? 'border-blue-500 ring-2 ring-blue-500/40' : 'border-gray-200 dark:border-gray-700'}"
+                  class="manifest-group-card border rounded-2xl p-3 sm:p-6 bg-gray-50/30 dark:bg-gray-900/10 shadow-sm scroll-mt-24 focus:outline-none transition-[box-shadow,border-color] duration-300 motion-reduce:transition-none {highlightedManifest === group.index ? 'border-blue-500 ring-2 ring-blue-500/40' : 'border-gray-200 dark:border-gray-700'}"
                 >
                   <h4 class="font-bold text-[#1e293b] dark:text-white mb-4 flex items-center gap-2 flex-wrap">
                     {#if group.isActive}
@@ -910,7 +910,7 @@ import type {
                       <div class="rounded-2xl p-4 border bg-red-50/50 dark:bg-gray-900/30 border-red-100 dark:border-red-900/30 text-red-800 dark:text-red-300">
                          <div class="flex items-start gap-4">
                            <span class="flex-shrink-0 w-5 h-5 rounded-full bg-red-600 dark:bg-red-800 text-white flex items-center justify-center text-xs font-bold">✕</span>
-                           <div class="flex-1 text-left">
+                           <div class="flex-1 min-w-0 text-left [overflow-wrap:anywhere]">
                              <span class="font-bold text-xs font-mono block sm:inline mb-1 sm:mb-0 mr-2">{status.code}</span>
                              <p class="text-sm leading-relaxed mt-1 text-red-700 dark:text-red-400">{status.explanation}</p>
                            </div>
@@ -923,7 +923,7 @@ import type {
                       <div class="rounded-2xl p-4 border bg-green-50/50 dark:bg-gray-900/30 border-green-100 dark:border-green-900/30 text-green-800 dark:text-green-300">
                          <div class="flex items-start gap-4">
                            <span class="flex-shrink-0 w-5 h-5 rounded-full bg-green-700 dark:bg-green-800 text-white flex items-center justify-center text-xs font-bold">✓</span>
-                           <div class="flex-1 text-left">
+                           <div class="flex-1 min-w-0 text-left [overflow-wrap:anywhere]">
                              <span class="font-bold text-xs font-mono block sm:inline mb-1 sm:mb-0 mr-2">{status.code}</span>
                              {#if status.isInterim}
                                <span class="ml-2 badge bg-blue-100 dark:bg-gray-700 text-blue-900 dark:text-gray-100">ITL</span>
@@ -941,7 +941,7 @@ import type {
                         <div class="rounded-2xl p-4 border bg-green-50/50 dark:bg-gray-900/30 border-green-100 dark:border-green-900/30 text-green-800 dark:text-green-300">
                           <div class="flex items-start gap-4">
                             <span class="flex-shrink-0 w-5 h-5 rounded-full bg-green-700 dark:bg-green-800 text-white flex items-center justify-center text-xs font-bold">✓</span>
-                            <div class="flex-1 text-left">
+                            <div class="flex-1 min-w-0 text-left [overflow-wrap:anywhere]">
                               <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-xs font-mono">issuingCA.ocsp.notRevoked</span>
                                 <span class="badge bg-green-100 dark:bg-green-900/50 text-green-800 dark:text-green-300 text-[10px]">Issuing CA</span>
@@ -956,7 +956,7 @@ import type {
                         <div class="rounded-2xl p-4 border bg-red-50/50 dark:bg-gray-900/30 border-red-100 dark:border-red-900/30 text-red-800 dark:text-red-300">
                           <div class="flex items-start gap-4">
                             <span class="flex-shrink-0 w-5 h-5 rounded-full bg-red-600 dark:bg-red-800 text-white flex items-center justify-center text-xs font-bold">✕</span>
-                            <div class="flex-1 text-left">
+                            <div class="flex-1 min-w-0 text-left [overflow-wrap:anywhere]">
                               <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-xs font-mono">issuingCA.ocsp.revoked</span>
                                 <span class="badge bg-red-100 dark:bg-red-900/50 text-red-800 dark:text-red-300 text-[10px]">Issuing CA</span>
@@ -975,7 +975,7 @@ import type {
                       <div class="rounded-2xl p-4 border bg-blue-100 dark:bg-gray-900/30 border-blue-100 dark:border-blue-900/30 text-blue-800 dark:text-blue-300">
                          <div class="flex items-start gap-4">
                            <span class="flex-shrink-0 w-5 h-5 rounded-full bg-blue-600 dark:bg-blue-800 text-white flex items-center justify-center text-xs font-bold">i</span>
-                           <div class="flex-1 text-left">
+                           <div class="flex-1 min-w-0 text-left [overflow-wrap:anywhere]">
                              <span class="font-bold text-xs font-mono block sm:inline mb-1 sm:mb-0 mr-2">{status.code}</span>
                              <p class="text-sm leading-relaxed mt-1 text-blue-700 dark:text-blue-400">{status.explanation}</p>
                            </div>
@@ -994,7 +994,7 @@ import type {
         </section>
 
         {#if signatureInfo}
-          <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm" id="signature-info">
+          <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm" id="signature-info">
             <div class="flex items-center gap-4 mb-6">
               <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
                 <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 7.2a2.2 2.2 0 0 1 2.2 -2.2h1a2.2 2.2 0 0 0 1.55 -.64l.7 -.7a2.2 2.2 0 0 1 3.12 0l.7 .7c.412 .41 .97 .64 1.55 .64h1a2.2 2.2 0 0 1 2.2 2.2v1c0 .58 .23 1.138 .64 1.55l.7 .7a2.2 2.2 0 0 1 0 3.12l-.7 .7a2.2 2.2 0 0 0 -.64 1.55v1a2.2 2.2 0 0 1 -2.2 2.2h-1a2.2 2.2 0 0 0 -1.55 .64l-.7 .7a2.2 2.2 0 0 1 -3.12 0l-.7 -.7a2.2 2.2 0 0 0 -1.55 -.64h-1a2.2 2.2 0 0 1 -2.2 -2.2v-1a2.2 2.2 0 0 0 -.64 -1.55l-.7 -.7a2.2 2.2 0 0 1 0 -3.12l.7 -.7a2.2 2.2 0 0 0 .64 -1.55v-1" /><path d="M9 12l2 2l4 -4" /></svg>
@@ -1110,7 +1110,7 @@ import type {
           </section>
         {/if}
 
-        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm" id="manifest-details">
+        <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm" id="manifest-details">
           <div class="flex items-center gap-4 mb-6">
             <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
               <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /><path d="M9 9l1 0" /><path d="M9 13l6 0" /><path d="M9 17l6 0" /></svg>
@@ -1137,8 +1137,8 @@ import type {
         </section>
 
         {#if assertionsList.length > 0}
-          <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-8 shadow-sm" id="assertions">
-            <div class="flex items-center gap-4 mb-6">
+          <section class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-4 sm:p-8 shadow-sm" id="assertions">
+            <div class="flex flex-wrap items-center gap-4 mb-6">
               <div class="w-10 h-10 bg-gray-800 dark:bg-gray-700 rounded-lg flex items-center justify-center text-white shadow-sm">
                 <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" /><path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" /><path d="M9 14l2 2l4 -4" /></svg>
               </div>
@@ -1166,13 +1166,13 @@ import type {
               {#each assertionsList as assertion, index}
                 {@const isExpanded = expandedAssertions.has(index)}
                 {@const summary = assertion.data ? extractAssertionSummary(assertion.data) : []}
-                <div class="bg-gray-50 dark:bg-gray-900 rounded-2xl p-6 border border-gray-200 dark:border-gray-700">
+                <div class="bg-gray-50 dark:bg-gray-900 rounded-2xl p-4 sm:p-6 border border-gray-200 dark:border-gray-700">
                   <div class="flex items-start gap-4 mb-4">
                     <div class="flex-shrink-0 w-8 h-8 bg-blue-100 dark:bg-gray-800 rounded-lg flex items-center justify-center text-blue-700 dark:text-gray-300 font-bold text-sm">
                       {index + 1}
                     </div>
-                    <div class="flex-1">
-                      <p class="font-bold text-[#1e293b] dark:text-gray-100 text-lg">{assertion.label || 'Unknown'}</p>
+                    <div class="flex-1 min-w-0">
+                      <p class="font-bold text-[#1e293b] dark:text-gray-100 text-lg [overflow-wrap:anywhere]">{assertion.label || 'Unknown'}</p>
                       {#if assertion.data}
                         <button
                           on:click={() => toggleAssertion(index)}

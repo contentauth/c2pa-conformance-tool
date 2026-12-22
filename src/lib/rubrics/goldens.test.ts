@@ -117,7 +117,7 @@ describe('conformance rubric · parameterized golden parity (0.1 spec 2.2)', () 
       })
 
       if (process.env.UPDATE_GOLDENS === 'true') {
-        const fixture: ConformanceFixture = {
+        const fixture: Required<ConformanceFixture> = {
           rubricName: result.rubricName,
           rubricVersion: result.rubricVersion ?? '',
           true: {},

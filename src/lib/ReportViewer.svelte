@@ -131,13 +131,24 @@ import type {
   onDestroy(() => clearTimeout(_fileCardTimer))
   async function revealFileCard() {
     fileCardHighlighted = true
-    await tick()
-    const el = document.getElementById('file-card')
-    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    el?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
-    el?.focus({ preventScroll: true })
     clearTimeout(_fileCardTimer)
     _fileCardTimer = setTimeout(() => { fileCardHighlighted = false }, 1600)
+    await tick()
+    const el = document.getElementById('file-card')
+    if (!el) return
+    // Scroll only when the card's top is out of sight. On wide screens the
+    // card sits beside the tree and is usually taller than the window, so
+    // scrolling it into view would push the tabs up under the sticky nav.
+    // When it does scroll, block 'start' honours the card's scroll-margin,
+    // which clears the nav.
+    const top = el.getBoundingClientRect().top
+    const minTop = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+    const topVisible = top >= minTop && top < window.innerHeight - 120
+    if (!topVisible) {
+      const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+    }
+    el.focus({ preventScroll: true })
   }
 
   // Tabs follow the ARIA tabs pattern: arrow keys, Home and End move between
